@@ -253,6 +253,11 @@
       padding: 4px;
       border-radius: 12px;
       background: var(--wb-surface-2);
+      border: 1px solid var(--wb-border);
+    }
+    :host(.wb-dark) .wb-tabs {
+      background: #14171d;
+      border-color: rgba(255, 255, 255, 0.1);
     }
     .wb-tab {
       display: inline-flex;
@@ -994,14 +999,19 @@
       padding: 4px;
       border-radius: 12px;
       background: var(--wb-surface-2);
+      border: 1px solid var(--wb-border);
+    }
+    :host(.wb-dark) .wb-subtabs {
+      background: var(--wb-surface);
+      border-color: rgba(255, 255, 255, 0.12);
     }
     .wb-subtab {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      border: none;
+      border: 1px solid transparent;
       background: transparent;
-      padding: 6px 14px;
+      padding: 5px 13px;
       border-radius: 9px;
       font-size: 13px;
       font-weight: 500;
@@ -1009,12 +1019,19 @@
       cursor: pointer;
       transition: all 0.15s ease;
     }
-    .wb-subtab:hover { color: var(--wb-text); }
+    .wb-subtab:hover:not(.active) {
+      color: var(--wb-text);
+      background: rgba(148, 163, 184, 0.1);
+    }
     .wb-subtab.active {
       background: var(--wb-tab-active-bg);
       color: var(--wb-accent-text);
       font-weight: 600;
       box-shadow: var(--wb-tab-active-shadow);
+    }
+    :host(.wb-dark) .wb-subtab.active {
+      background: #2e3746;
+      border-color: rgba(255, 255, 255, 0.12);
     }
     .wb-subtab-num {
       font-size: 11px;
@@ -1022,9 +1039,12 @@
       height: 17px;
       line-height: 17px;
       border-radius: 999px;
-      background: var(--wb-surface-2);
+      background: rgba(15, 23, 42, 0.08);
       color: var(--wb-text-2);
       font-variant-numeric: tabular-nums;
+    }
+    :host(.wb-dark) .wb-subtab-num {
+      background: rgba(255, 255, 255, 0.1);
     }
     .wb-subtab.active .wb-subtab-num { background: var(--wb-accent-soft); color: var(--wb-accent-text); }
     .wb-res-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
