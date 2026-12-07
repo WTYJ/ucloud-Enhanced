@@ -17,6 +17,7 @@
   };
   let wbTodoCards = [];
   let wbSubmittedCards = [];
+  let wbArchiveDueTodos = null;
   let wbTodoLoadSeq = 0;
   let wbCourseLoadSeq = 0;
   let wbNoticeLoadSeq = 0;
@@ -1292,7 +1293,7 @@
         const sid = wbState.courseView.course && wbState.courseView.course.id;
         if (sid) {
           courseWorksCache.delete(sid);
-          courseActivitiesCache.delete(sid);
+          courseExamsCache.delete(sid);
         }
         wbOpenCourseView(wbState.courseView.course, wbState.courseView.subTab);
         return;
@@ -1305,7 +1306,7 @@
       } else {
         wbState.todoLoaded = false;
         courseWorksCache.clear();
-        courseActivitiesCache.clear();
+        courseExamsCache.clear();
       }
       wbSwitchTab(wbState.tab);
     });
@@ -1392,7 +1393,10 @@
     wbState.open = true;
     wbHost.style.display = "block";
     requestAnimationFrame(() => wbHost && wbHost.classList.add("wb-open"));
-    if (wbState.todoLoaded) wbStartTicker();
+    if (wbState.todoLoaded) {
+      wbUpdateTodoBadges();
+      wbStartTicker();
+    }
     wbSwitchTab(tab || wbState.tab);
     // 后台预拉通知与待办，以便直接进入课程页签时也能点亮未读红点与各课待办角标
     if (!wbState.noticeLoaded) wbLoadNotices();
@@ -1451,7 +1455,7 @@
       card.dataset.urgency = rem.cls;
       meta.insertAdjacentHTML("beforeend", `<span class="wb-badge ${rem.cls}">${rem.text}</span>`);
       if (rem.cls === "overdue" && info && info.noLateSubmit) {
-        meta.insertAdjacentHTML("beforeend", '<span class="wb-chip">不可补交</span>');
+        meta.insertAdjacentHTML("beforeend", '<span class="wb-chip" data-no-late-chip>不可补交</span>');
       }
     } else {
       card.dataset.urgency = "later";
@@ -1481,11 +1485,10 @@
 
   function wbUpdateTodoBadges() {
     const nowMs = Date.now();
-    wbTodoCards.forEach(({ card, task }) => {
+    wbTodoCards.forEach(({ card, endDate }) => {
       const badge = card.querySelector(".wb-badge");
-      const d = parseDeadline(task.endTime);
-      if (!badge || !d) return;
-      const rem = formatRemain(d - nowMs);
+      if (!badge || !endDate) return;
+      const rem = formatRemain(endDate - nowMs);
       card.dataset.urgency = rem.cls;
       badge.className = "wb-badge " + rem.cls;
       badge.textContent = rem.text;
@@ -1495,6 +1498,7 @@
       if (!chip || !endDate) return;
       chip.textContent = wbFormatSubmittedRemain(endDate, nowMs);
     });
+    wbArchiveDueTodos?.(nowMs);
   }
 
   async function wbCollectSubmittedActiveWorks() {
@@ -1508,7 +1512,7 @@
       const pairs = await Promise.all(
         batch.map(async (course) => ({
           course,
-          works: await fetchCourseWorks(course.id),
+          works: await fetchCourseWorks(course.id).catch(() => []),
         }))
       );
       for (const { course, works } of pairs) {
@@ -1538,10 +1542,9 @@
       });
       return;
     }
+    const selectedCourse = filterBar.querySelector(".wb-filter-chip.active")?.dataset.course;
     filterBar.innerHTML = "";
-    let activeCourse = "";
-    const applyFilter = (courseName) => {
-      activeCourse = courseName;
+    const applyFilter = (activeCourse) => {
       cardsList.forEach(({ card }) => {
         card.hidden = !!activeCourse && card.dataset.course !== activeCourse;
       });
@@ -1549,16 +1552,17 @@
         chip.classList.toggle("active", chip.dataset.course === activeCourse);
       });
     };
-    const addChip = (label, courseKey, active) => {
+    const addChip = (label, courseKey) => {
       const chip = document.createElement("button");
-      chip.className = "wb-filter-chip" + (active ? " active" : "");
+      chip.className = "wb-filter-chip";
       chip.dataset.course = courseKey;
       chip.textContent = label;
       chip.addEventListener("click", () => applyFilter(courseKey));
       filterBar.appendChild(chip);
     };
-    addChip(`全部 (${totalCount})`, "", true);
-    courseCounts.forEach((cnt, name) => addChip(`${name} (${cnt})`, name, false));
+    addChip(`全部 (${totalCount})`, "");
+    courseCounts.forEach((cnt, name) => addChip(`${name} (${cnt})`, name));
+    applyFilter(courseCounts.has(selectedCourse) ? selectedCourse : "");
     filterBar.hidden = false;
   }
 
@@ -1574,6 +1578,7 @@
     wbState.todoLoaded = true;
     if (!wbRoot) return;
     const seq = ++wbTodoLoadSeq;
+    wbArchiveDueTodos = null;
     const pane = wbRoot.querySelector('[data-pane="todo"]');
     pane.innerHTML = wbSkeletonHtml("todo");
     try {
@@ -1649,16 +1654,14 @@
         const expiredListEl = expiredBox.querySelector(".wb-expired-list");
         subPending.appendChild(expiredBox);
 
-        const cards = {};
         const taskCourses = new Map();
-        const expiredIds = new Set();
         let coursesResolved = false;
 
         const syncPendingViews = () => {
           if (seq !== wbTodoLoadSeq) return;
-          const activeItems = wbTodoCards.filter(({ task }) => !expiredIds.has(task.activityId || task.id));
+          const activeItems = wbTodoCards.filter(({ expired }) => !expired);
           const activeCount = activeItems.length;
-          const expiredCount = expiredIds.size;
+          const expiredCount = wbTodoCards.length - activeCount;
 
           wbSetTabCount("todo", activeCount);
           if (pendingNumEl) pendingNumEl.textContent = String(activeCount);
@@ -1689,6 +1692,31 @@
           }
         };
 
+        const archiveTodoIfDue = (item, nowMs) => {
+          if (item.expired || !item.noLateSubmit || !item.endDate || item.endDate.getTime() > nowMs) {
+            return false;
+          }
+          item.expired = true;
+          item.card.hidden = false;
+          const metaEl = item.card.querySelector(".wb-meta");
+          if (metaEl && !metaEl.querySelector("[data-no-late-chip]")) {
+            const badgeEl = metaEl.querySelector(".wb-badge");
+            const chipHtml = '<span class="wb-chip" data-no-late-chip>不可补交</span>';
+            if (badgeEl) badgeEl.insertAdjacentHTML("afterend", chipHtml);
+            else metaEl.insertAdjacentHTML("beforeend", chipHtml);
+          }
+          expiredListEl.appendChild(item.card);
+          return true;
+        };
+
+        wbArchiveDueTodos = (nowMs) => {
+          let changed = false;
+          for (const item of wbTodoCards) {
+            if (archiveTodoIfDue(item, nowMs)) changed = true;
+          }
+          if (changed) syncPendingViews();
+        };
+
         tasks.forEach((task) => {
           const tid = task.activityId || task.id;
           const card = document.createElement("div");
@@ -1711,18 +1739,23 @@
             }
           });
           activeListEl.appendChild(card);
-          cards[tid] = card;
-          wbTodoCards.push({ card: card, task: task });
+          wbTodoCards.push({
+            card,
+            task,
+            endDate: parseDeadline(task.endTime),
+            noLateSubmit: false,
+            expired: false,
+          });
         });
         wbStartTicker();
         const ids = tasks.map((t) => t.activityId || t.id).filter(Boolean);
         searchCourses(ids)
+          .catch(() => ({}))
           .then((infos) => {
             if (seq !== wbTodoLoadSeq) return;
             coursesResolved = true;
-            tasks.forEach((task) => {
+            wbTodoCards.forEach(({ card, task }) => {
               const tid = task.activityId || task.id;
-              const card = cards[tid];
               const info = infos[tid];
               if (info) taskCourses.set(tid, info);
               const courseName = info ? info.name : "未知课程";
@@ -1742,21 +1775,14 @@
             syncPendingViews();
           })
           .catch(() => {});
-        tasks.forEach((task) => {
+        wbTodoCards.forEach((item) => {
+          const { card, task } = item;
           fetchAssignmentInfo(task).then((info) => {
             if (seq !== wbTodoLoadSeq) return;
-            const tid = task.activityId || task.id;
-            const card = cards[tid];
-            if (!card || !card.isConnected || !info) return;
+            if (!card.isConnected || !info) return;
+            item.noLateSubmit = !!info.noLateSubmit;
             wbRenderTodoMeta(card, task, info);
-            const d = parseDeadline(task.endTime);
-            const isExpiredLocked = !!(info.noLateSubmit && d && d.getTime() <= Date.now());
-            if (isExpiredLocked && !expiredIds.has(tid)) {
-              expiredIds.add(tid);
-              card.hidden = false;
-              expiredListEl.appendChild(card);
-              syncPendingViews();
-            }
+            if (archiveTodoIfDue(item, Date.now())) syncPendingViews();
           });
         });
       }
@@ -2055,12 +2081,7 @@
       wbSetTabCount("course", (list && list.length) || 0);
       pane.innerHTML = "";
       if (!list || !list.length) {
-        if (apiAuthExpired) {
-          wbState.courseLoaded = false;
-          pane.innerHTML = wbEmptyHtml("登录状态已过期，请刷新页面重新登录");
-        } else {
-          pane.innerHTML = wbEmptyHtml("暂无课程");
-        }
+        pane.innerHTML = wbEmptyHtml("暂无课程");
         return;
       }
       const inner = document.createElement("div");
@@ -2342,7 +2363,8 @@
     wbSaveCurrentScroll();
     const id = task.activityId || task.id;
     const backLabel = returnTab === "courseView" ? "返回课程" : "返回待办";
-    wbState.detail = { task, course: courseInfo, returnTab };
+    const view = { task, course: courseInfo, returnTab };
+    wbState.detail = view;
     wbState.tab = "detail";
     wbUpdateTabs();
     const pane = wbRoot.querySelector('[data-pane="detail"]');
@@ -2356,10 +2378,7 @@
         getDetail(id),
         getSubmitView(id).catch(() => null),
       ]);
-      // 防止异步返回时用户已切走或打开了别的作业
-      if (wbState.tab !== "detail" || !wbState.detail || (wbState.detail.task.activityId || wbState.detail.task.id) !== id) {
-        return;
-      }
+      if (wbState.tab !== "detail" || wbState.detail !== view) return;
       const d = (json && json.data) || {};
       const sub = (submitJson && submitJson.data) || null;
       const effectiveWork = Object.assign({}, task, sub || {});
@@ -2615,6 +2634,7 @@
         inner.appendChild(attachCard);
       }
     } catch (e) {
+      if (wbState.tab !== "detail" || wbState.detail !== view) return;
       pane.innerHTML =
         `<div class="wb-inner"><div class="wb-detail-bar">` +
         `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +

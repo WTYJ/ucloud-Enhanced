@@ -11,6 +11,13 @@
     return nodes;
   }
 
+  function readTodoCardIdentity(node) {
+    const id = node.dataset.activityId || "";
+    const title = node.querySelector(".activity-title")?.textContent?.trim() || "";
+    const key = id ? "id:" + id : "title:" + title;
+    return { id, title, key };
+  }
+
   async function injectTodoCourseNames(list) {
     if (!list || !list.length) return;
     const ids = list.map((x) => x.activityId).filter(Boolean);
@@ -31,33 +38,39 @@
         }, 8000, 150)) || [];
     }
     if (!nodes.length) return;
+    const byId = new Map();
     const byTitle = new Map();
-    list.forEach((task) => {
+    for (const task of list) {
+      if (task.activityId) byId.set(String(task.activityId), task);
       const title = (task.activityName || "").trim();
-      if (title && !byTitle.has(title)) byTitle.set(title, task);
-    });
+      if (title) byTitle.set(title, byTitle.has(title) ? null : task);
+    }
     nodes.forEach((node) => {
-      const titleEl = node.querySelector(".activity-title");
-      const title = titleEl ? (titleEl.textContent || "").trim() : "";
-      const task = byTitle.get(title);
+      const { id, title, key } = readTodoCardIdentity(node);
+      const task = id ? byId.get(id) : byTitle.get(title);
       const info = task && infos[task.activityId];
-      const host = node.children && node.children[1];
-      node.dataset.yzCourseDone = "1";
-      if (!host || !info) return;
+      const host = node.querySelector(".activity-box") || node.children[1];
+      node.dataset.yzCourseKey = key;
+      if (!host) return;
       let el = host.querySelector(".yz-course-line");
+      if (!info) {
+        el?.remove();
+        return;
+      }
       if (!el) {
         el = document.createElement("div");
         el.className = "yz-course-line";
         host.insertAdjacentElement("afterbegin", el);
       }
-      el.textContent = info.name + "(" + info.teachers + ")";
+      const label = info.name + "(" + info.teachers + ")";
+      if (el.textContent !== label) el.textContent = label;
     });
   }
 
   // 更新待办显示：保持平台原结构，按需注入所属课程名
   async function updateAssignmentDisplay(list) {
     if (!list || list.length === 0) return;
-    if (settings.home.showTodoCourseName) injectTodoCourseNames(list);
+    if (settings.home.showTodoCourseName) return injectTodoCourseNames(list);
   }
 
   // XPath选择器
@@ -684,7 +697,7 @@
                 }
               }
               const hasUnprocessed = queryTodoCardNodes().some(
-                (n) => !n.querySelector(".yz-course-line") && n.dataset.yzCourseDone !== "1"
+                (n) => n.dataset.yzCourseKey !== readTodoCardIdentity(n).key
               );
               if (pageChanged || hasUnprocessed) {
                 todoInjecting = true;
@@ -700,7 +713,7 @@
           homePageObserver.observe(document.body, {
             childList: true,
             subtree: true,
-            attributes: false,
+            attributeFilter: ["data-activity-id"],
             characterData: true,
           });
 
@@ -711,7 +724,10 @@
           }
 
           // 更新作业显示
-          await updateAssignmentDisplay(list);
+          todoInjecting = true;
+          updateAssignmentDisplay(list).finally(() => {
+            todoInjecting = false;
+          });
         }
       }
       function wheelPageTurner() {
@@ -900,48 +916,43 @@
               containerElement.innerHTML = downloadAllButton;
               anchor.before(containerElement);
 
-              document.getElementById("downloadAllButton").onclick =
-                async () => {
-                  downloading = !downloading;
-                  const btn = document.getElementById("downloadAllButton");
-                  if (!btn) return;
-                  if (downloading) {
-                    const totalCount = resources.length;
-                    btn.textContent = "取消下载 (0/" + totalCount + ")";
+              const btn = containerElement.querySelector("#downloadAllButton");
+              let activeBatch = null;
+              btn.onclick = async () => {
+                if (activeBatch) {
+                  activeBatch = null;
+                  btn.textContent = "下载全部";
+                  return;
+                }
+
+                const batch = Symbol();
+                activeBatch = batch;
+                const isCancelled = () => activeBatch !== batch || !btn.isConnected;
+                try {
+                  for (const [index, file] of resources.entries()) {
+                    if (isCancelled()) break;
+                    const shortName = file.name.length > 20 ? file.name.substring(0, 17) + "..." : file.name;
+                    const label = `取消下载 ${shortName} (${index + 1}/${resources.length}`;
+                    btn.textContent = label + ")";
                     try {
-                      for (let index = 0; index < resources.length; index++) {
-                        if (!downloading) return;
-                        const file = resources[index];
-                        const shortName = file.name.length > 20 ? file.name.substring(0, 17) + "..." : file.name;
-                        btn.textContent =
-                          "取消下载 " + shortName + " (" + (index + 1) + "/" + totalCount + ")";
-                        try {
-                          await downloadFile(
-                            await getPreviewURL(file.id),
-                            file.name,
-                            () => !downloading,
-                            (pct) => {
-                              if (downloading && btn.isConnected) {
-                                btn.textContent =
-                                  pct === null
-                                    ? "取消下载 " + shortName + " (" + (index + 1) + "/" + totalCount + ")"
-                                    : "取消下载 " + shortName + " (" + (index + 1) + "/" + totalCount + " · " + pct + "%)";
-                              }
-                            }
-                          );
-                        } catch (err) {
-                          console.warn("[ucloud-Enhanced] 批量下载单文件失败:", file.name, err);
+                      const url = await getPreviewURL(file.id);
+                      if (isCancelled()) break;
+                      await downloadFile(url, file.name, isCancelled, (pct) => {
+                        if (!isCancelled()) {
+                          btn.textContent = pct === null ? label + ")" : `${label} · ${pct}%)`;
                         }
-                        if (!downloading) return;
-                      }
-                    } finally {
-                      downloading = false;
-                      if (btn.isConnected) btn.textContent = "下载全部";
+                      });
+                    } catch (err) {
+                      console.warn("[ucloud-Enhanced] 批量下载单文件失败:", file.name, err);
                     }
-                  } else {
-                    btn.textContent = "下载全部";
                   }
-                };
+                } finally {
+                  if (activeBatch === batch) {
+                    activeBatch = null;
+                    if (btn.isConnected) btn.textContent = "下载全部";
+                  }
+                }
+              };
             }
           }
         }

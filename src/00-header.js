@@ -71,14 +71,16 @@ function escapeHtml(text) {
         if (!GM_getValue("preview_autoSwitchPdf", true)) {
           return;
         }
-        if (window.stop) window.stop();
         // 使用浏览器内置预览器，显式指定 application/pdf 避免 octet-stream 触发下载
+        // 保持平台预览加载，等文件就绪后再切换
         fetch(viewURL.toString())
           .then((response) => {
             if (!response.ok) throw new Error("HTTP " + response.status);
             return response.arrayBuffer();
           })
           .then((buf) => {
+            const header = new TextDecoder().decode(buf.slice(0, 1024));
+            if (!header.includes("%PDF-")) throw new Error("响应不是 PDF 文件");
             const blob = new Blob([buf], { type: "application/pdf" });
             const blobUrl = URL.createObjectURL(blob);
             location.href = blobUrl;

@@ -697,7 +697,6 @@
   }
 
   // 辅助变量
-  let downloading = false;
   let gpage = -1;
   let glist = null;
   let onlinePreview = null;
@@ -2228,7 +2227,6 @@
   // 平台 API 请求统一封装：公共鉴权头 + 401 自动 refresh_token 静默续签 + JSON 解析
   // 所有 apiucloud.bupt.edu.cn 的接口调用都应走这里（getPreviewURL 除外：其 CORS 不带鉴权头，保持原样）
   const API_BASE = "https://apiucloud.bupt.edu.cn/";
-  let apiAuthExpired = false;
   let refreshTokenPromise = null;
 
   function refreshAccessToken(staleToken) {
@@ -2265,7 +2263,6 @@
         if (!nextToken) return null;
         setCookie("iClass-token", nextToken);
         if (nextRefresh) setCookie("iClass-refresh_token", nextRefresh);
-        apiAuthExpired = false;
         return nextToken;
       })
       .catch(() => null)
@@ -2275,60 +2272,43 @@
     return refreshTokenPromise;
   }
 
-  async function apiFetch(path, { method = "GET", body, headers = {}, _retried = false } = {}) {
-    const [, token] = getToken();
-    const res = await fetch(API_BASE + path, {
-      method,
-      headers: Object.assign(
-        {
-          authorization: "Basic cG9ydGFsOnBvcnRhbF9zZWNyZXQ=",
-          "blade-auth": token,
-        },
-        headers
-      ),
-      body: body === undefined ? null : body,
-    });
-    if (res.status === 401) {
-      if (!_retried) {
-        const refreshed = await refreshAccessToken(token);
-        if (refreshed) {
-          return apiFetch(path, { method, body, headers, _retried: true });
+  function apiAuthError(code = 401) {
+    const err = new Error("登录状态已过期，请刷新页面重新登录");
+    err.code = code;
+    err.isAuthError = true;
+    return err;
+  }
+
+  async function apiFetch(path, { method = "GET", body, headers = {} } = {}) {
+    const [, storedToken] = getToken();
+    let token = storedToken || await refreshAccessToken(storedToken);
+    // 每次调用至多尝试一次续签，包括缺少访问令牌时的提前续签。
+    for (let attempt = 0; token && attempt < 2; attempt++) {
+      const res = await fetch(API_BASE + path, {
+        method,
+        headers: Object.assign(
+          {
+            authorization: "Basic cG9ydGFsOnBvcnRhbF9zZWNyZXQ=",
+            "blade-auth": token,
+          },
+          headers
+        ),
+        body: body === undefined ? null : body,
+      });
+      if (res.status === 403) throw apiAuthError(403);
+      if (res.status !== 401) {
+        if (!res.ok) {
+          const err = new Error(`接口请求失败 (${res.status})`);
+          err.code = res.status;
+          throw err;
         }
+        const json = await res.json();
+        if (Number(json?.code) !== 401 && Number(json?.status) !== 401) return json;
       }
-      apiAuthExpired = true;
-      const err = new Error("登录状态已过期，请刷新页面重新登录");
-      err.code = 401;
-      err.isAuthError = true;
-      throw err;
+      if (attempt > 0 || !storedToken) break;
+      token = await refreshAccessToken(token);
     }
-    if (res.status === 403) {
-      apiAuthExpired = true;
-      const err = new Error("登录状态已过期，请刷新页面重新登录");
-      err.code = 403;
-      err.isAuthError = true;
-      throw err;
-    }
-    if (!res.ok) {
-      const err = new Error(`接口请求失败 (${res.status})`);
-      err.code = res.status;
-      throw err;
-    }
-    const json = await res.json();
-    if (json && (Number(json.code) === 401 || Number(json.status) === 401)) {
-      if (!_retried) {
-        const refreshed = await refreshAccessToken(token);
-        if (refreshed) {
-          return apiFetch(path, { method, body, headers, _retried: true });
-        }
-      }
-      apiAuthExpired = true;
-      const err = new Error("登录状态已过期，请刷新页面重新登录");
-      err.code = 401;
-      err.isAuthError = true;
-      throw err;
-    }
-    apiAuthExpired = false;
-    return json;
+    throw apiAuthError();
   }
 
   // 文件下载相关函数（支持无 Content-Length 降级、可选取消回调与进度回调）
@@ -2337,6 +2317,7 @@
     const isCancelled = () =>
       typeof shouldCancel === "function" ? !!shouldCancel() : false;
     try {
+      if (isCancelled()) return;
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -2371,9 +2352,9 @@
         // 服务器未返回 Content-Length 或不支持流式读取时，降级为整块 Blob 下载
         if (typeof onProgress === "function") onProgress(null);
         blob = await response.blob();
-        if (isCancelled()) return;
       }
 
+      if (isCancelled()) return;
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = downloadUrl;
@@ -2416,61 +2397,49 @@
     return null;
   }
 
-  // 获取任务列表
-  async function getTasks(siteId) {
-    return apiFetch("ykt-site/work/student/list", {
-      method: "POST",
-      headers: { "content-type": "application/json;charset=UTF-8" },
-      body: JSON.stringify({ siteId, current: 1, size: 9999 }),
+  // 分别缓存课程作业与测试，单项失败时只重试该项。
+  const courseWorksCache = new Map();
+  const courseExamsCache = new Map();
+
+  function fetchCachedCourseItems(cache, siteId, load) {
+    if (cache.has(siteId)) return cache.get(siteId);
+    const request = load().catch((error) => {
+      if (cache.get(siteId) === request) cache.delete(siteId);
+      throw error;
+    });
+    cache.set(siteId, request);
+    return request;
+  }
+
+  function fetchCourseWorks(siteId) {
+    return fetchCachedCourseItems(courseWorksCache, siteId, async () => {
+      const json = await apiFetch("ykt-site/work/student/list", {
+        method: "POST",
+        headers: { "content-type": "application/json;charset=UTF-8" },
+        body: JSON.stringify({ siteId, current: 1, size: 9999 }),
+      });
+      const records = json?.data?.records;
+      return Array.isArray(records) ? records : [];
     });
   }
 
-  // 获取测试列表（学生视角）
-  // 待办中的测试类活动不在 work/student/list 的返回里，需单独扫描测试列表才能匹配到课程
   async function getExams(siteId) {
-    try {
-      const json = await apiFetch(
-        "ykt-site/examination/list-stu?siteId=" +
-          siteId +
-          "&current=1&size=9999"
-      );
-      const data = json && json.data;
-      const records = Array.isArray(data) ? data : data && data.records;
-      return Array.isArray(records) ? records : [];
-    } catch (e) {
-      return [];
-    }
+    const json = await apiFetch(
+      "ykt-site/examination/list-stu?siteId=" +
+        encodeURIComponent(siteId) +
+        "&current=1&size=9999"
+    );
+    const data = json?.data;
+    const records = Array.isArray(data) ? data : data?.records;
+    return Array.isArray(records) ? records : [];
   }
 
-  // 会话级课程作业与活动缓存（合并待办已提交、课程匹配与课程空间的并发与重复请求）
-  const courseWorksCache = new Map();
-  const courseActivitiesCache = new Map();
-
-  function fetchCourseWorks(siteId) {
-    if (courseWorksCache.has(siteId)) return courseWorksCache.get(siteId);
-    const p = getTasks(siteId)
-      .then((works) => (works && works.data && works.data.records) || [])
-      .catch(() => {
-        courseWorksCache.delete(siteId);
-        return [];
-      });
-    courseWorksCache.set(siteId, p);
-    return p;
-  }
-
-  function fetchCourseActivities(siteId) {
-    if (courseActivitiesCache.has(siteId)) return courseActivitiesCache.get(siteId);
-    const p = Promise.all([
+  async function fetchCourseActivities(siteId) {
+    const results = await Promise.allSettled([
       fetchCourseWorks(siteId),
-      getExams(siteId),
-    ])
-      .then(([worksRecords, exams]) => worksRecords.concat(exams))
-      .catch(() => {
-        courseActivitiesCache.delete(siteId);
-        return [];
-      });
-    courseActivitiesCache.set(siteId, p);
-    return p;
+      fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId)),
+    ]);
+    return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
   }
 
   // 搜索课程：把一批活动ID匹配到所属课程（作业与测试两类活动并行扫描，支持并发复用）
@@ -2647,7 +2616,10 @@
         }
         return Object.keys(info).length ? info : null;
       })
-      .catch(() => null);
+      .catch(() => {
+        assignmentInfoCache.delete(id);
+        return null;
+      });
     assignmentInfoCache.set(id, p);
     return p;
   }
@@ -2755,7 +2727,6 @@
   // 本学期课程列表缓存与跳转
   let courseListCache = null;
   let courseListPromise = null;
-  let courseListLoading = false;
 
   function getRoleAliase() {
     const raw = getCookie("user-role");
@@ -2789,8 +2760,8 @@
   }
 
   async function fetchCurrentSiteList() {
-    const [userid, token] = getToken();
-    if (!userid || !token) return [];
+    const [userid] = getToken();
+    if (!userid) throw apiAuthError();
     const roleAliase = getRoleAliase();
     let path = "student/current";
     let siteRoleCode = 2;
@@ -2812,18 +2783,13 @@
   async function getCourseList() {
     if (courseListCache && courseListCache.length) return courseListCache;
     if (!courseListPromise) {
-      courseListLoading = true;
       courseListPromise = fetchCurrentSiteList()
-        .then((records) => records.map(mapSiteRecord))
-        .catch((e) => {
-          console.error("[ucloud-Enhanced] 获取课程列表失败", e);
-          return [];
+        .then((records) => {
+          courseListCache = records.map(mapSiteRecord);
+          return courseListCache;
         })
-        .then((list) => {
-          courseListCache = list;
+        .finally(() => {
           courseListPromise = null;
-          courseListLoading = false;
-          return list;
         });
     }
     return courseListPromise;
