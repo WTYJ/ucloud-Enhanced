@@ -2215,17 +2215,67 @@
     return null;
   }
 
+  function setCookie(name, value, maxAgeSec = 86400) {
+    if (value == null) return;
+    document.cookie = `${name}=${encodeURIComponent(String(value))}; path=/; max-age=${maxAgeSec}`;
+  }
+
   // 获取Token
   function getToken() {
     return [getCookie("iClass-uuid"), getCookie("iClass-token")];
   }
 
-  // 平台 API 请求统一封装：公共鉴权头 + JSON 解析
+  // 平台 API 请求统一封装：公共鉴权头 + 401 自动 refresh_token 静默续签 + JSON 解析
   // 所有 apiucloud.bupt.edu.cn 的接口调用都应走这里（getPreviewURL 除外：其 CORS 不带鉴权头，保持原样）
   const API_BASE = "https://apiucloud.bupt.edu.cn/";
   let apiAuthExpired = false;
+  let refreshTokenPromise = null;
 
-  async function apiFetch(path, { method = "GET", body, headers = {} } = {}) {
+  function refreshAccessToken(staleToken) {
+    const currentToken = getCookie("iClass-token");
+    if (currentToken && currentToken !== staleToken) {
+      return Promise.resolve(currentToken);
+    }
+    if (refreshTokenPromise) return refreshTokenPromise;
+    const rawRefresh = getCookie("iClass-refresh_token");
+    if (!rawRefresh) return Promise.resolve(null);
+    let refreshToken = rawRefresh;
+    try {
+      refreshToken = decodeURIComponent(rawRefresh);
+    } catch (e) {}
+
+    refreshTokenPromise = fetch(API_BASE + "ykt-basics/oauth/token", {
+      method: "POST",
+      headers: {
+        authorization: "Basic cG9ydGFsOnBvcnRhbF9zZWNyZXQ=",
+        "tenant-id": "000000",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }).toString(),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const nextToken =
+          (json && (json.access_token || (json.data && json.data.access_token))) || "";
+        const nextRefresh =
+          (json && (json.refresh_token || (json.data && json.data.refresh_token))) || "";
+        if (!nextToken) return null;
+        setCookie("iClass-token", nextToken);
+        if (nextRefresh) setCookie("iClass-refresh_token", nextRefresh);
+        apiAuthExpired = false;
+        return nextToken;
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshTokenPromise = null;
+      });
+    return refreshTokenPromise;
+  }
+
+  async function apiFetch(path, { method = "GET", body, headers = {}, _retried = false } = {}) {
     const [, token] = getToken();
     const res = await fetch(API_BASE + path, {
       method,
@@ -2238,10 +2288,23 @@
       ),
       body: body === undefined ? null : body,
     });
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
+      if (!_retried) {
+        const refreshed = await refreshAccessToken(token);
+        if (refreshed) {
+          return apiFetch(path, { method, body, headers, _retried: true });
+        }
+      }
       apiAuthExpired = true;
       const err = new Error("登录状态已过期，请刷新页面重新登录");
-      err.code = res.status;
+      err.code = 401;
+      err.isAuthError = true;
+      throw err;
+    }
+    if (res.status === 403) {
+      apiAuthExpired = true;
+      const err = new Error("登录状态已过期，请刷新页面重新登录");
+      err.code = 403;
       err.isAuthError = true;
       throw err;
     }
@@ -2252,6 +2315,12 @@
     }
     const json = await res.json();
     if (json && (Number(json.code) === 401 || Number(json.status) === 401)) {
+      if (!_retried) {
+        const refreshed = await refreshAccessToken(token);
+        if (refreshed) {
+          return apiFetch(path, { method, body, headers, _retried: true });
+        }
+      }
       apiAuthExpired = true;
       const err = new Error("登录状态已过期，请刷新页面重新登录");
       err.code = 401;
