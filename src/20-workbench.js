@@ -1313,6 +1313,7 @@
         const sid = wbState.courseView.course && wbState.courseView.course.id;
         if (sid) {
           courseWorksCache.delete(sid);
+          coursePendingWorksCache.delete(sid);
           courseExamsCache.delete(sid);
         }
         wbOpenCourseView(wbState.courseView.course, wbState.courseView.subTab);
@@ -1326,6 +1327,7 @@
       } else {
         wbState.todoLoaded = false;
         courseWorksCache.clear();
+        coursePendingWorksCache.clear();
         courseExamsCache.clear();
       }
       wbSwitchTab(wbState.tab);
@@ -1796,7 +1798,8 @@
           });
         });
         wbStartTicker();
-        searchCourses(tasks)
+        const assignmentInfos = new Map(tasks.map((task) => [task, fetchAssignmentInfo(task)]));
+        searchCourses(tasks, assignmentInfos)
           .then((infos) => {
             if (seq !== wbTodoLoadSeq) return;
             taskCourses = infos;
@@ -1809,7 +1812,7 @@
           .catch(() => {});
         wbTodoCards.forEach((item) => {
           const { card, task } = item;
-          fetchAssignmentInfo(task).then((info) => {
+          assignmentInfos.get(task).then((info) => {
             if (seq !== wbTodoLoadSeq) return;
             if (!card.isConnected || !info) return;
             item.noLateSubmit = !!info.noLateSubmit;
@@ -2443,7 +2446,9 @@
       titleEl.textContent = titleText;
       hero.appendChild(titleEl);
 
-      const course = getActivityCourse(task, getActivityCourse(d, view.course));
+      const detailsCourse = getActivityCourse(d, view.course);
+      const taskCourse = getActivityCourse(task, detailsCourse);
+      const course = taskCourse?.name ? taskCourse : detailsCourse || taskCourse;
       view.course = course;
       const courseLabel = course?.name
         ? course.name + (course.teachers ? " · " + course.teachers : "")

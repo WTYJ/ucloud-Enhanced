@@ -2370,13 +2370,18 @@
     }
   }
 
-  // 任务搜索函数
-  async function searchTask(siteId, keyword) {
+  // 与平台学生作业列表使用相同的用户和站点参数。
+  function fetchStudentWorks(siteId, params) {
+    const [userId] = getToken();
     return apiFetch("ykt-site/work/student/list", {
       method: "POST",
       headers: { "content-type": "application/json;charset=UTF-8" },
-      body: JSON.stringify({ siteId, keyword, current: 1, size: 5 }),
+      body: JSON.stringify({ siteId, userId, assignmentStatus: null, ...params }),
     });
+  }
+
+  function searchTask(siteId, keyword) {
+    return fetchStudentWorks(siteId, { keyword, current: 1, size: 5 });
   }
 
   // 课程搜索函数：在全部课程中定位某个活动属于哪门课（作业详情页用，按标题关键词缩小扫描范围）
@@ -2399,6 +2404,7 @@
 
   // 分别缓存课程作业与测试，单项失败时只重试该项。
   const courseWorksCache = new Map();
+  const coursePendingWorksCache = new Map();
   const courseExamsCache = new Map();
 
   function fetchCachedCourseItems(cache, siteId, load) {
@@ -2413,13 +2419,25 @@
 
   function fetchCourseWorks(siteId) {
     return fetchCachedCourseItems(courseWorksCache, siteId, async () => {
-      const json = await apiFetch("ykt-site/work/student/list", {
-        method: "POST",
-        headers: { "content-type": "application/json;charset=UTF-8" },
-        body: JSON.stringify({ siteId, current: 1, size: 9999 }),
-      });
+      const json = await fetchStudentWorks(siteId, { current: 1, size: 9999 });
       const records = json?.data?.records;
       return Array.isArray(records) ? records : [];
+    });
+  }
+
+  function fetchCoursePendingWorks(siteId) {
+    return fetchCachedCourseItems(coursePendingWorksCache, siteId, async () => {
+      const records = [];
+      for (let current = 1; ; current++) {
+        const json = await fetchStudentWorks(siteId, { current, size: 100, assignmentStatus: 99 });
+        const page = json?.data?.records;
+        if (!Array.isArray(page) || (json.code != null && Number(json.code) !== 200)) {
+          throw new Error("无法读取课程的未提交作业");
+        }
+        records.push(...page);
+        if (!(Number(json.data.total) > records.length)) return records;
+        if (!page.length) throw new Error("课程的未提交作业列表不完整");
+      }
     });
   }
 
@@ -2443,70 +2461,167 @@
     }
 
     const siteKey = String(siteId);
-    const course = courses?.find((item) => String(item.id) === siteKey) ||
-      (String(fallback?.id) === siteKey ? fallback : null);
+    const matchingFallback = String(fallback?.id) === siteKey ? fallback : null;
+    const course = courses?.find((item) => String(item.id) === siteKey) || matchingFallback;
     return {
       ...course,
       id: course?.id ?? siteId,
-      name: course?.name || name,
-      teachers: course?.teachers || activity.teacherName || "",
+      name: course?.name || name || matchingFallback?.name || "",
+      teachers: course?.teachers || activity.teacherName || matchingFallback?.teachers || "",
     };
   }
 
-  async function findCoursesByActivityId(courses, ids, fetchRecords) {
+  function activityLookupIds(activity, includeRecordId = false) {
+    const ids = [activity.activityId, activity.assignmentId].filter(Boolean);
+    if (activity.id && (includeRecordId || !ids.length)) ids.push(activity.id);
+    return [...new Set(ids.map((id) => "id:" + id))];
+  }
+
+  function assignmentDeadlineKey(activity) {
+    const title = String(activity.assignmentTitle || activity.activityName || "")
+      .normalize("NFC").trim().replace(/\s+/g, " ");
+    const deadline = parseDeadline(activity.assignmentEndTime || activity.endTime);
+    return title && deadline ? "deadline:" + JSON.stringify([title, deadline.getTime()]) : "";
+  }
+
+  async function findCoursesByActivityKey(courses, keys, fetchRecords, recordKeys) {
     const matches = new Map();
-    if (!ids.size) return matches;
-    for (let i = 0; i < courses.length; i += 5) {
+    let complete = true;
+    for (let i = 0; keys.size && i < courses.length; i += 5) {
       const batch = courses.slice(i, i + 5);
       const results = await Promise.allSettled(
         batch.map((course) => fetchRecords(course.id))
       );
-      // 任一课程的活动请求失败时，无法确认某个 ID 只出现在一门课。
-      if (results.some((result) => result.status === "rejected")) return new Map();
-      for (const [index, { value: records }] of results.entries()) {
+      // 单门课程失败时保留其他课程的匹配，并继续检查后续批次。
+      for (const [index, result] of results.entries()) {
+        if (result.status === "rejected") {
+          complete = false;
+          continue;
+        }
         const course = batch[index];
-        for (const record of records) {
-          const id = String(record.id || record.activityId || "");
-          if (!ids.has(id)) continue;
-          if (record.siteId != null && record.siteId !== "" && String(record.siteId) !== String(course.id)) continue;
-          if (!matches.has(id)) matches.set(id, course);
-          else if (String(matches.get(id)?.id) !== String(course.id)) matches.set(id, null);
+        for (const record of result.value) {
+          if (!record) continue;
+          // 和已提交列表一样，以发出请求的课程为准。
+          for (const key of recordKeys(record)) {
+            if (!keys.has(key)) continue;
+            if (!matches.has(key)) matches.set(key, course);
+            else if (String(matches.get(key)?.id) !== String(course.id)) matches.set(key, null);
+          }
         }
       }
     }
 
-    return matches;
+    return { matches, complete };
+  }
+
+  function matchActivityCourse(matches, keys) {
+    let course;
+    for (const key of keys) {
+      const candidate = matches.get(key);
+      if (candidate === null) return null;
+      if (!candidate) continue;
+      if (course && String(course.id) !== String(candidate.id)) return null;
+      course = candidate;
+    }
+    return course;
   }
 
   // 保留每条待办的课程归属，作业和测试分别按活动 ID 查找。
-  async function searchCourses(tasks) {
+  async function searchCourses(tasks, assignmentInfos) {
     const result = new Map();
     if (!tasks.length) return result;
     const courses = await getCourseList().catch(() => []);
-    const workIds = new Set();
-    const examIds = new Set();
+    const workKeys = new Set();
+    const examKeys = new Set();
+    const idCounts = new Map();
+    const deadlineCounts = new Map();
     const pending = [];
     for (const task of tasks) {
+      const id = String(task.activityId || task.id || "");
+      idCounts.set(id, (idCounts.get(id) || 0) + 1);
+      const type = Number(task.type);
+      const deadlineKey = type === 3 || type === 5 ? assignmentDeadlineKey(task) : "";
+      if (deadlineKey) deadlineCounts.set(deadlineKey, (deadlineCounts.get(deadlineKey) || 0) + 1);
       const course = getActivityCourse(task, null, courses);
       if (course) result.set(task, course);
-      if (course?.id != null && course.id !== "") continue;
-      const id = String(task.activityId || task.id || "");
-      const type = Number(task.type);
-      const ids = type === 4 ? examIds : type === 3 || type === 5 ? workIds : null;
-      if (!id || !ids) continue;
-      ids.add(id);
-      pending.push({ task, id, type });
+      if (course?.name && course.id != null && course.id !== "") continue;
+      const keys = type === 4 ? examKeys : type === 3 || type === 5 ? workKeys : null;
+      if (!keys) continue;
+      const lookupIds = activityLookupIds(task);
+      for (const key of lookupIds) keys.add(key);
+      pending.push({ task, id, type, lookupIds, deadlineKey });
     }
+    const recordIds = (record) => activityLookupIds(record, true);
     const [works, exams] = await Promise.all([
-      findCoursesByActivityId(courses, workIds, fetchCourseWorks),
-      findCoursesByActivityId(courses, examIds, (siteId) =>
-        fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId))
+      findCoursesByActivityKey(courses, workKeys, fetchCourseWorks, recordIds),
+      findCoursesByActivityKey(courses, examKeys, (siteId) =>
+        fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId)),
+        recordIds
       ),
     ]);
-    for (const { task, id, type } of pending) {
-      const course = (type === 4 ? exams : works).get(id);
-      if (course) result.set(task, getActivityCourse(task, course));
+    const missingWorks = [];
+    for (const entry of pending) {
+      entry.course = matchActivityCourse((entry.type === 4 ? exams : works).matches, entry.lookupIds);
+      entry.exactMatch = !!entry.course;
+      if (entry.type !== 4 && entry.course === undefined) {
+        if (deadlineCounts.get(entry.deadlineKey) !== 1) entry.deadlineKey = "";
+        missingWorks.push(entry);
+      }
     }
+    const pendingKeys = new Set(missingWorks.flatMap(({ lookupIds, deadlineKey }) =>
+      deadlineKey ? [...lookupIds, deadlineKey] : lookupIds
+    ));
+    if (pendingKeys.size) {
+      const { matches, complete } = await findCoursesByActivityKey(
+        courses, pendingKeys, fetchCoursePendingWorks, (record) => {
+          const keys = recordIds(record);
+          const status = record.assignmentStatus;
+          if (status == null || status === "" || Number(status) === 99 || Number(status) === 2) {
+            keys.push(assignmentDeadlineKey(record));
+          }
+          return keys;
+        }
+      );
+      for (const entry of missingWorks) {
+        entry.course = matchActivityCourse(matches, entry.lookupIds);
+        entry.exactMatch = !!entry.course;
+        // 缺少可对齐的 ID 时，仅接受完整扫描中唯一的标题与截止时间组合。
+        if (entry.course === undefined && complete && entry.deadlineKey) {
+          entry.course = matches.get(entry.deadlineKey);
+        }
+      }
+    }
+    const legacy = readCourseCache();
+    await Promise.all(pending.map(async ({ task, id, type, course, exactMatch }) => {
+      if (course) {
+        const resolved = getActivityCourse(task, course, courses);
+        // 待办中的站点编号无法对应课程时，使用按 ID 查到的课程作用域。
+        const unmappedSite = resolved?.id != null && !courses.some((item) => String(item.id) === String(resolved.id));
+        result.set(task, exactMatch && !resolved?.name && unmappedSite ? course : resolved);
+      }
+      if (result.get(task)?.name || course === null || type === 4 || !id || idCounts.get(id) !== 1) return;
+
+      const info = await assignmentInfos?.get(task);
+      if (info?.course) {
+        const fields = { ...info.course, siteId: info.course.siteId || result.get(task)?.id };
+        const details = getActivityCourse(fields, null, courses);
+        if (details) result.set(task, getActivityCourse(task, details, courses));
+      }
+      if (result.get(task)?.name) return;
+
+      // 兼容旧版按活动 ID 写入的课程缓存，仅在缺少实时结果时补齐课程名。
+      const cached = legacy[id];
+      const knownId = result.get(task)?.id;
+      if (!cached?.name || (knownId != null && String(knownId) !== String(cached.id))) return;
+      const current = courses.find((item) => String(item.id) === String(cached.id));
+      if (cached.id && courses.length && !current) return;
+      const fallback = {
+        id: current?.id ?? knownId,
+        name: current?.name || cached.name,
+        teachers: current?.teachers || cached.teachers || "",
+      };
+      result.set(task, getActivityCourse(task, fallback, courses));
+    }));
     return result;
   }
 
@@ -2634,6 +2749,13 @@
       .then((json) => {
         const d = (json && json.data) || {};
         const info = {};
+        if (d.siteId || d.siteName || d.courseName) {
+          info.course = {
+            siteId: d.siteId,
+            siteName: d.siteName || d.courseName,
+            teacherName: d.teacherName,
+          };
+        }
         const stat = normalizeStat(d.totalNum, d.noSubmitNum);
         if (stat) info.stat = stat;
         const mode = pickModeName(d.assignmentType);
