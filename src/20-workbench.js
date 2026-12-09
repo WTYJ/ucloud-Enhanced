@@ -1540,7 +1540,7 @@
       for (const { course, works } of pairs) {
         for (const work of works) {
           if (!wbIsWorkSubmittedActive(work, nowMs)) continue;
-          const wid = work.id || work.activityId;
+          const wid = work.id || getTaskActivityId(work);
           if (wid) {
             const key = JSON.stringify([String(course.id), String(wid)]);
             if (seen.has(key)) continue;
@@ -1886,7 +1886,7 @@
 
             card.addEventListener("click", () => {
               const taskObj = Object.assign({}, work, {
-                activityId: work.id || work.activityId,
+                activityId: work.id || getTaskActivityId(work),
                 activityName: work.assignmentTitle || work.activityName,
                 endTime: endStr,
                 type: 3,
@@ -2026,19 +2026,37 @@
         applyNoticeFilter();
       });
 
-      const markCardRead = (card, item) => {
-        if (card.dataset.unread !== "1") return;
-        card.dataset.unread = "0";
-        card.querySelector(".wb-dot")?.remove();
-        card.querySelector(".wb-notice-hint")?.remove();
-        unreadCount = Math.max(0, unreadCount - 1);
-        syncNoticeCount();
-        if (unreadOnly) applyNoticeFilter();
-        if (item && item.id != null) {
-          apiFetch(
-            "ykt-basics/api/inform/news/readNews?ids=" + encodeURIComponent(item.id),
+      const markingCards = new Set();
+      const markNoticesRead = async (entries) => {
+        const pending = entries.filter(({ card, item }) =>
+          card.dataset.unread === "1" && item.id != null && !markingCards.has(card)
+        );
+        if (!pending.length) return;
+        pending.forEach(({ card }) => markingCards.add(card));
+        try {
+          const ids = pending.map(({ item }) => item.id);
+          const response = await apiFetch(
+            "ykt-basics/api/inform/news/readNews?ids=" + encodeURIComponent(ids.join(",")),
             { method: "POST" }
-          ).catch(() => {});
+          );
+          if (response?.success === false || (response?.code != null && Number(response.code) !== 200)) {
+            throw new Error("平台未确认标记已读");
+          }
+          if (seq !== wbNoticeLoadSeq || !noticeListHost.isConnected) return;
+          for (const { card } of pending) {
+            card.dataset.unread = "0";
+            card.querySelector(".wb-dot")?.remove();
+            card.querySelector(".wb-notice-hint")?.remove();
+          }
+          unreadCount -= pending.length;
+          syncNoticeCount();
+          if (unreadOnly) applyNoticeFilter();
+        } catch (e) {
+          if (seq === wbNoticeLoadSeq && noticeListHost.isConnected) {
+            showNotification("标记已读失败", "通知仍为未读，请稍后重试");
+          }
+        } finally {
+          pending.forEach(({ card }) => markingCards.delete(card));
         }
       };
 
@@ -2068,30 +2086,14 @@
         }
         const trimmedText = noticeText.trim();
         renderTextWithLinks(card.querySelector(".wb-notice-body"), trimmedText);
-        card.addEventListener("click", () => markCardRead(card, item));
-        cards.push({ card, searchText: (titleStr + " " + trimmedText).toLowerCase() });
+        const entry = { card, item, searchText: (titleStr + " " + trimmedText).toLowerCase() };
+        card.addEventListener("click", () => markNoticesRead([entry]));
+        cards.push(entry);
         noticeListHost.appendChild(card);
       });
       readAllBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const unreadIds = [];
-        cards.forEach(({ card: c }, idx) => {
-          if (c.dataset.unread === "1") {
-            c.dataset.unread = "0";
-            c.querySelector(".wb-dot")?.remove();
-            c.querySelector(".wb-notice-hint")?.remove();
-            if (list[idx] && list[idx].id != null) unreadIds.push(list[idx].id);
-          }
-        });
-        unreadCount = 0;
-        syncNoticeCount();
-        if (unreadOnly) applyNoticeFilter();
-        if (unreadIds.length) {
-          apiFetch(
-            "ykt-basics/api/inform/news/readNews?ids=" + encodeURIComponent(unreadIds.join(",")),
-            { method: "POST" }
-          ).catch(() => {});
-        }
+        markNoticesRead(cards);
       });
       pane.appendChild(inner);
     } catch (e) {
@@ -2285,7 +2287,7 @@
   }
 
   async function wbPreviewAttachment(res) {
-    const url = await getPreviewURL(res.resourceId);
+    const { url, onlinePreview } = await getResourcePreview(res.resourceId);
     const filename = res.resourceName || "附件";
     if (settings.preview.autoDownload) {
       downloadFile(url, filename).catch(() => {});
@@ -2395,7 +2397,7 @@
   async function wbOpenAssignmentDetail(task, courseInfo, returnTab = "todo") {
     if (!wbRoot || !task) return;
     wbSaveCurrentScroll();
-    const id = task.activityId || task.id;
+    const id = getTaskActivityId(task);
     const backLabel = returnTab === "courseView" ? "返回课程" : "返回待办";
     const view = { task, course: courseInfo, returnTab };
     wbState.detail = view;
@@ -2754,7 +2756,8 @@
     if (!wbRoot || !course || !course.id) return;
     wbSaveCurrentScroll();
     wbCancelCourseDownload();
-    wbState.courseView = { course, subTab: initialSubTab };
+    const view = { course, subTab: initialSubTab };
+    wbState.courseView = view;
     wbState.detail = null;
     wbState.tab = "courseView";
     wbUpdateTabs();
@@ -2770,13 +2773,7 @@
         fetchCourseWorks(siteId).catch(() => []),
         getExams(siteId).catch(() => []),
       ]);
-      if (
-        wbState.tab !== "courseView" ||
-        !wbState.courseView ||
-        wbState.courseView.course.id !== siteId
-      ) {
-        return;
-      }
+      if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
 
       const groups = wbCollectResourceGroups(tree);
       const allFiles = groups.flatMap((g) => g.files);
@@ -2846,7 +2843,7 @@
       inner.appendChild(subExam);
 
       const switchSub = (sub) => {
-        if (wbState.courseView) wbState.courseView.subTab = sub;
+        view.subTab = sub;
         subBar.querySelectorAll(".wb-subtab").forEach((b) => {
           b.classList.toggle("active", b.dataset.sub === sub);
         });
@@ -3023,7 +3020,7 @@
           }
           card.addEventListener("click", () => {
             const taskObj = Object.assign({}, work, {
-              activityId: work.id || work.activityId,
+              activityId: work.id || getTaskActivityId(work),
               activityName: work.assignmentTitle || work.activityName,
               endTime: endStr,
               type: 3,
@@ -3081,6 +3078,7 @@
 
       switchSub(initialSubTab);
     } catch (e) {
+      if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
       pane.innerHTML =
         `<div class="wb-inner"><div class="wb-detail-bar">` +
         `<button class="wb-back-btn">${WB_ICONS.back}<span>返回课程</span></button>` +

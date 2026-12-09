@@ -699,7 +699,6 @@
   // 辅助变量
   let gpage = -1;
   let glist = null;
-  let onlinePreview = null;
 
   // 初始化扩展功能
   function initializeExtension() {
@@ -2384,24 +2383,6 @@
     return fetchStudentWorks(siteId, { keyword, current: 1, size: 5 });
   }
 
-  // 课程搜索函数：在全部课程中定位某个活动属于哪门课（作业详情页用，按标题关键词缩小扫描范围）
-  async function searchCourse(id, keyword) {
-    const list = await getCourseList();
-    for (let i = 0; i < list.length; i += 5) {
-      const batch = list.slice(i, i + 5);
-      const ress = await Promise.all(
-        batch.map((x) => searchTask(x.id, keyword))
-      );
-      for (let j = 0; j < ress.length; j++) {
-        const records = ress[j] && ress[j].data && ress[j].data.records;
-        if (records && records.some((item) => item.id == id)) {
-          return batch[j];
-        }
-      }
-    }
-    return null;
-  }
-
   // 分别缓存课程作业与测试，单项失败时只重试该项。
   const courseWorksCache = new Map();
   const coursePendingWorksCache = new Map();
@@ -2420,6 +2401,9 @@
   function fetchCourseWorks(siteId) {
     return fetchCachedCourseItems(courseWorksCache, siteId, async () => {
       const json = await fetchStudentWorks(siteId, { current: 1, size: 9999 });
+      if (json?.success === false || (json?.code != null && Number(json.code) !== 200)) {
+        throw new Error("无法读取课程的作业列表");
+      }
       const records = json?.data?.records;
       return Array.isArray(records) ? records : [];
     });
@@ -2471,6 +2455,10 @@
     };
   }
 
+  function getTaskActivityId(task) {
+    return task?.activityId || task?.assignmentId || task?.id;
+  }
+
   function activityLookupIds(activity, includeRecordId = false) {
     const ids = [activity.activityId, activity.assignmentId].filter(Boolean);
     if (activity.id && (includeRecordId || !ids.length)) ids.push(activity.id);
@@ -2482,6 +2470,15 @@
       .normalize("NFC").trim().replace(/\s+/g, " ");
     const deadline = parseDeadline(activity.assignmentEndTime || activity.endTime);
     return title && deadline ? "deadline:" + JSON.stringify([title, deadline.getTime()]) : "";
+  }
+
+  function pendingAssignmentKeys(record, filtered = false) {
+    const keys = activityLookupIds(record, true);
+    const status = record.assignmentStatus;
+    if (Number(status) === 99 || Number(status) === 2 || (filtered && (status == null || status === ""))) {
+      keys.push(assignmentDeadlineKey(record));
+    }
+    return keys;
   }
 
   async function findCoursesByActivityKey(courses, keys, fetchRecords, recordKeys) {
@@ -2526,6 +2523,22 @@
     return course;
   }
 
+  async function searchCourseByWorkIds(courses, lookupIds, keyword) {
+    const { matches } = await findCoursesByActivityKey(courses, new Set(lookupIds), async (siteId) => {
+      const json = await searchTask(siteId, keyword);
+      const records = json?.data?.records;
+      return Array.isArray(records) ? records : [];
+    }, (record) => activityLookupIds(record, true));
+    return matchActivityCourse(matches, lookupIds);
+  }
+
+  function getScopedActivityCourse(task, course, courses) {
+    const resolved = getActivityCourse(task, course, courses);
+    // 待办中的站点编号无法对应课程时，使用按 ID 查到的课程作用域。
+    const unmappedSite = resolved?.id != null && !courses.some((item) => String(item.id) === String(resolved.id));
+    return !resolved?.name && unmappedSite ? course : resolved;
+  }
+
   // 保留每条待办的课程归属，作业和测试分别按活动 ID 查找。
   async function searchCourses(tasks, assignmentInfos) {
     const result = new Map();
@@ -2537,7 +2550,7 @@
     const deadlineCounts = new Map();
     const pending = [];
     for (const task of tasks) {
-      const id = String(task.activityId || task.id || "");
+      const id = String(getTaskActivityId(task) || "");
       idCounts.set(id, (idCounts.get(id) || 0) + 1);
       const type = Number(task.type);
       const deadlineKey = type === 3 || type === 5 ? assignmentDeadlineKey(task) : "";
@@ -2549,11 +2562,12 @@
       if (!keys) continue;
       const lookupIds = activityLookupIds(task);
       for (const key of lookupIds) keys.add(key);
+      if (deadlineKey) keys.add(deadlineKey);
       pending.push({ task, id, type, lookupIds, deadlineKey });
     }
     const recordIds = (record) => activityLookupIds(record, true);
     const [works, exams] = await Promise.all([
-      findCoursesByActivityKey(courses, workKeys, fetchCourseWorks, recordIds),
+      findCoursesByActivityKey(courses, workKeys, fetchCourseWorks, pendingAssignmentKeys),
       findCoursesByActivityKey(courses, examKeys, (siteId) =>
         fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId)),
         recordIds
@@ -2562,7 +2576,6 @@
     const missingWorks = [];
     for (const entry of pending) {
       entry.course = matchActivityCourse((entry.type === 4 ? exams : works).matches, entry.lookupIds);
-      entry.exactMatch = !!entry.course;
       if (entry.type !== 4 && entry.course === undefined) {
         if (deadlineCounts.get(entry.deadlineKey) !== 1) entry.deadlineKey = "";
         missingWorks.push(entry);
@@ -2573,54 +2586,49 @@
     ));
     if (pendingKeys.size) {
       const { matches, complete } = await findCoursesByActivityKey(
-        courses, pendingKeys, fetchCoursePendingWorks, (record) => {
-          const keys = recordIds(record);
-          const status = record.assignmentStatus;
-          if (status == null || status === "" || Number(status) === 99 || Number(status) === 2) {
-            keys.push(assignmentDeadlineKey(record));
-          }
-          return keys;
-        }
+        courses, pendingKeys, fetchCoursePendingWorks, (record) => pendingAssignmentKeys(record, true)
       );
       for (const entry of missingWorks) {
         entry.course = matchActivityCourse(matches, entry.lookupIds);
-        entry.exactMatch = !!entry.course;
-        // 缺少可对齐的 ID 时，仅接受完整扫描中唯一的标题与截止时间组合。
-        if (entry.course === undefined && complete && entry.deadlineKey) {
-          entry.course = matches.get(entry.deadlineKey);
-        }
+        if (entry.course !== undefined || !complete || !works.complete || !entry.deadlineKey) continue;
+        // 同时核对普通列表（含已驳回）和未提交列表，只有唯一归属才使用标题与截止时间。
+        const fullCourse = works.matches.get(entry.deadlineKey);
+        const pendingCourse = matches.get(entry.deadlineKey);
+        if (fullCourse === null || pendingCourse === null) continue;
+        if (fullCourse && pendingCourse && String(fullCourse.id) !== String(pendingCourse.id)) continue;
+        entry.deadlineCourse = fullCourse || pendingCourse;
       }
     }
     const legacy = readCourseCache();
-    await Promise.all(pending.map(async ({ task, id, type, course, exactMatch }) => {
-      if (course) {
-        const resolved = getActivityCourse(task, course, courses);
-        // 待办中的站点编号无法对应课程时，使用按 ID 查到的课程作用域。
-        const unmappedSite = resolved?.id != null && !courses.some((item) => String(item.id) === String(resolved.id));
-        result.set(task, exactMatch && !resolved?.name && unmappedSite ? course : resolved);
-      }
-      if (result.get(task)?.name || course === null || type === 4 || !id || idCounts.get(id) !== 1) return;
+    await Promise.all(pending.map(async ({ task, id, type, course, lookupIds, deadlineCourse }) => {
+      if (course) result.set(task, getScopedActivityCourse(task, course, courses));
+      if (result.get(task)?.name || type === 4) return;
 
-      const info = await assignmentInfos?.get(task);
+      const uniqueId = id && idCounts.get(id) === 1;
+      const info = uniqueId ? await assignmentInfos?.get(task) : null;
       if (info?.course) {
         const fields = { ...info.course, siteId: info.course.siteId || result.get(task)?.id };
         const details = getActivityCourse(fields, null, courses);
-        if (details) result.set(task, getActivityCourse(task, details, courses));
+        if (details) result.set(task, getScopedActivityCourse(task, details, courses));
       }
-      if (result.get(task)?.name) return;
+      if (result.get(task)?.name || course === null) return;
 
-      // 兼容旧版按活动 ID 写入的课程缓存，仅在缺少实时结果时补齐课程名。
-      const cached = legacy[id];
+      // 旧缓存仅提示去哪门课查找，作业编号仍须由实时列表确认。
+      const cachedId = uniqueId ? legacy[id]?.id : null;
+      const detailId = info?.course?.siteId;
+      const current = cachedId && (!detailId || String(cachedId) === String(detailId)) &&
+        courses.find((item) => String(item.id) === String(cachedId));
+      if (current) {
+        const verified = await searchCourseByWorkIds([current], lookupIds, task.activityName || task.assignmentTitle);
+        if (verified) {
+          result.set(task, getScopedActivityCourse(task, verified, courses));
+          return;
+        }
+      }
       const knownId = result.get(task)?.id;
-      if (!cached?.name || (knownId != null && String(knownId) !== String(cached.id))) return;
-      const current = courses.find((item) => String(item.id) === String(cached.id));
-      if (cached.id && courses.length && !current) return;
-      const fallback = {
-        id: current?.id ?? knownId,
-        name: current?.name || cached.name,
-        teachers: current?.teachers || cached.teachers || "",
-      };
-      result.set(task, getActivityCourse(task, fallback, courses));
+      if (deadlineCourse && (knownId == null || String(knownId) === String(deadlineCourse.id))) {
+        result.set(task, getActivityCourse(task, deadlineCourse, courses));
+      }
     }));
     return result;
   }
@@ -2741,7 +2749,7 @@
   }
 
   function fetchAssignmentInfo(task) {
-    const id = task && (task.activityId || task.id);
+    const id = getTaskActivityId(task);
     if (!id) return Promise.resolve(null);
     if (assignmentInfoCache.has(id)) return assignmentInfoCache.get(id);
     const p = Promise.resolve()
@@ -2796,7 +2804,7 @@
 
   // 生成待办详情地址（供工作台与卡片共用；tabOverride 可指定落点页签如 "second" 直达提交页）
   function buildTaskUrl(task, tabOverride) {
-    const id = task && (task.activityId || task.id);
+    const id = getTaskActivityId(task);
     if (!id) return "";
     const q = (obj) =>
       Object.keys(obj)
@@ -2870,11 +2878,6 @@
     } catch (e) {
       console.warn("[ucloud-Enhanced] 写入课程缓存失败", e);
     }
-  }
-
-  function get(k) {
-    if (!k) return undefined;
-    return readCourseCache()[k];
   }
 
   // 本学期课程列表缓存与跳转
@@ -2975,8 +2978,7 @@
     openTaskUrl(url);
   }
 
-  // 预览URL相关
-  async function getPreviewURL(storageId) {
+  async function getResourcePreview(storageId) {
     const res = await fetch(
       "https://apiucloud.bupt.edu.cn/blade-source/resource/preview-url?resourceId=" +
         encodeURIComponent(storageId)
@@ -2988,7 +2990,10 @@
     if (!json || !json.data || !json.data.previewUrl) {
       throw new Error("预览链接数据缺失");
     }
-    onlinePreview = json.data.onlinePreview ?? null;
-    return json.data.previewUrl;
+    return { url: json.data.previewUrl, onlinePreview: json.data.onlinePreview ?? null };
+  }
+
+  async function getPreviewURL(storageId) {
+    return (await getResourcePreview(storageId)).url;
   }
 

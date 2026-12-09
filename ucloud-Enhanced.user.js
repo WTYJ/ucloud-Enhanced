@@ -796,7 +796,6 @@ function escapeHtml(text) {
   // 辅助变量
   let gpage = -1;
   let glist = null;
-  let onlinePreview = null;
 
   // 初始化扩展功能
   function initializeExtension() {
@@ -2481,24 +2480,6 @@ function escapeHtml(text) {
     return fetchStudentWorks(siteId, { keyword, current: 1, size: 5 });
   }
 
-  // 课程搜索函数：在全部课程中定位某个活动属于哪门课（作业详情页用，按标题关键词缩小扫描范围）
-  async function searchCourse(id, keyword) {
-    const list = await getCourseList();
-    for (let i = 0; i < list.length; i += 5) {
-      const batch = list.slice(i, i + 5);
-      const ress = await Promise.all(
-        batch.map((x) => searchTask(x.id, keyword))
-      );
-      for (let j = 0; j < ress.length; j++) {
-        const records = ress[j] && ress[j].data && ress[j].data.records;
-        if (records && records.some((item) => item.id == id)) {
-          return batch[j];
-        }
-      }
-    }
-    return null;
-  }
-
   // 分别缓存课程作业与测试，单项失败时只重试该项。
   const courseWorksCache = new Map();
   const coursePendingWorksCache = new Map();
@@ -2517,6 +2498,9 @@ function escapeHtml(text) {
   function fetchCourseWorks(siteId) {
     return fetchCachedCourseItems(courseWorksCache, siteId, async () => {
       const json = await fetchStudentWorks(siteId, { current: 1, size: 9999 });
+      if (json?.success === false || (json?.code != null && Number(json.code) !== 200)) {
+        throw new Error("无法读取课程的作业列表");
+      }
       const records = json?.data?.records;
       return Array.isArray(records) ? records : [];
     });
@@ -2568,6 +2552,10 @@ function escapeHtml(text) {
     };
   }
 
+  function getTaskActivityId(task) {
+    return task?.activityId || task?.assignmentId || task?.id;
+  }
+
   function activityLookupIds(activity, includeRecordId = false) {
     const ids = [activity.activityId, activity.assignmentId].filter(Boolean);
     if (activity.id && (includeRecordId || !ids.length)) ids.push(activity.id);
@@ -2579,6 +2567,15 @@ function escapeHtml(text) {
       .normalize("NFC").trim().replace(/\s+/g, " ");
     const deadline = parseDeadline(activity.assignmentEndTime || activity.endTime);
     return title && deadline ? "deadline:" + JSON.stringify([title, deadline.getTime()]) : "";
+  }
+
+  function pendingAssignmentKeys(record, filtered = false) {
+    const keys = activityLookupIds(record, true);
+    const status = record.assignmentStatus;
+    if (Number(status) === 99 || Number(status) === 2 || (filtered && (status == null || status === ""))) {
+      keys.push(assignmentDeadlineKey(record));
+    }
+    return keys;
   }
 
   async function findCoursesByActivityKey(courses, keys, fetchRecords, recordKeys) {
@@ -2623,6 +2620,22 @@ function escapeHtml(text) {
     return course;
   }
 
+  async function searchCourseByWorkIds(courses, lookupIds, keyword) {
+    const { matches } = await findCoursesByActivityKey(courses, new Set(lookupIds), async (siteId) => {
+      const json = await searchTask(siteId, keyword);
+      const records = json?.data?.records;
+      return Array.isArray(records) ? records : [];
+    }, (record) => activityLookupIds(record, true));
+    return matchActivityCourse(matches, lookupIds);
+  }
+
+  function getScopedActivityCourse(task, course, courses) {
+    const resolved = getActivityCourse(task, course, courses);
+    // 待办中的站点编号无法对应课程时，使用按 ID 查到的课程作用域。
+    const unmappedSite = resolved?.id != null && !courses.some((item) => String(item.id) === String(resolved.id));
+    return !resolved?.name && unmappedSite ? course : resolved;
+  }
+
   // 保留每条待办的课程归属，作业和测试分别按活动 ID 查找。
   async function searchCourses(tasks, assignmentInfos) {
     const result = new Map();
@@ -2634,7 +2647,7 @@ function escapeHtml(text) {
     const deadlineCounts = new Map();
     const pending = [];
     for (const task of tasks) {
-      const id = String(task.activityId || task.id || "");
+      const id = String(getTaskActivityId(task) || "");
       idCounts.set(id, (idCounts.get(id) || 0) + 1);
       const type = Number(task.type);
       const deadlineKey = type === 3 || type === 5 ? assignmentDeadlineKey(task) : "";
@@ -2646,11 +2659,12 @@ function escapeHtml(text) {
       if (!keys) continue;
       const lookupIds = activityLookupIds(task);
       for (const key of lookupIds) keys.add(key);
+      if (deadlineKey) keys.add(deadlineKey);
       pending.push({ task, id, type, lookupIds, deadlineKey });
     }
     const recordIds = (record) => activityLookupIds(record, true);
     const [works, exams] = await Promise.all([
-      findCoursesByActivityKey(courses, workKeys, fetchCourseWorks, recordIds),
+      findCoursesByActivityKey(courses, workKeys, fetchCourseWorks, pendingAssignmentKeys),
       findCoursesByActivityKey(courses, examKeys, (siteId) =>
         fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId)),
         recordIds
@@ -2659,7 +2673,6 @@ function escapeHtml(text) {
     const missingWorks = [];
     for (const entry of pending) {
       entry.course = matchActivityCourse((entry.type === 4 ? exams : works).matches, entry.lookupIds);
-      entry.exactMatch = !!entry.course;
       if (entry.type !== 4 && entry.course === undefined) {
         if (deadlineCounts.get(entry.deadlineKey) !== 1) entry.deadlineKey = "";
         missingWorks.push(entry);
@@ -2670,54 +2683,49 @@ function escapeHtml(text) {
     ));
     if (pendingKeys.size) {
       const { matches, complete } = await findCoursesByActivityKey(
-        courses, pendingKeys, fetchCoursePendingWorks, (record) => {
-          const keys = recordIds(record);
-          const status = record.assignmentStatus;
-          if (status == null || status === "" || Number(status) === 99 || Number(status) === 2) {
-            keys.push(assignmentDeadlineKey(record));
-          }
-          return keys;
-        }
+        courses, pendingKeys, fetchCoursePendingWorks, (record) => pendingAssignmentKeys(record, true)
       );
       for (const entry of missingWorks) {
         entry.course = matchActivityCourse(matches, entry.lookupIds);
-        entry.exactMatch = !!entry.course;
-        // 缺少可对齐的 ID 时，仅接受完整扫描中唯一的标题与截止时间组合。
-        if (entry.course === undefined && complete && entry.deadlineKey) {
-          entry.course = matches.get(entry.deadlineKey);
-        }
+        if (entry.course !== undefined || !complete || !works.complete || !entry.deadlineKey) continue;
+        // 同时核对普通列表（含已驳回）和未提交列表，只有唯一归属才使用标题与截止时间。
+        const fullCourse = works.matches.get(entry.deadlineKey);
+        const pendingCourse = matches.get(entry.deadlineKey);
+        if (fullCourse === null || pendingCourse === null) continue;
+        if (fullCourse && pendingCourse && String(fullCourse.id) !== String(pendingCourse.id)) continue;
+        entry.deadlineCourse = fullCourse || pendingCourse;
       }
     }
     const legacy = readCourseCache();
-    await Promise.all(pending.map(async ({ task, id, type, course, exactMatch }) => {
-      if (course) {
-        const resolved = getActivityCourse(task, course, courses);
-        // 待办中的站点编号无法对应课程时，使用按 ID 查到的课程作用域。
-        const unmappedSite = resolved?.id != null && !courses.some((item) => String(item.id) === String(resolved.id));
-        result.set(task, exactMatch && !resolved?.name && unmappedSite ? course : resolved);
-      }
-      if (result.get(task)?.name || course === null || type === 4 || !id || idCounts.get(id) !== 1) return;
+    await Promise.all(pending.map(async ({ task, id, type, course, lookupIds, deadlineCourse }) => {
+      if (course) result.set(task, getScopedActivityCourse(task, course, courses));
+      if (result.get(task)?.name || type === 4) return;
 
-      const info = await assignmentInfos?.get(task);
+      const uniqueId = id && idCounts.get(id) === 1;
+      const info = uniqueId ? await assignmentInfos?.get(task) : null;
       if (info?.course) {
         const fields = { ...info.course, siteId: info.course.siteId || result.get(task)?.id };
         const details = getActivityCourse(fields, null, courses);
-        if (details) result.set(task, getActivityCourse(task, details, courses));
+        if (details) result.set(task, getScopedActivityCourse(task, details, courses));
       }
-      if (result.get(task)?.name) return;
+      if (result.get(task)?.name || course === null) return;
 
-      // 兼容旧版按活动 ID 写入的课程缓存，仅在缺少实时结果时补齐课程名。
-      const cached = legacy[id];
+      // 旧缓存仅提示去哪门课查找，作业编号仍须由实时列表确认。
+      const cachedId = uniqueId ? legacy[id]?.id : null;
+      const detailId = info?.course?.siteId;
+      const current = cachedId && (!detailId || String(cachedId) === String(detailId)) &&
+        courses.find((item) => String(item.id) === String(cachedId));
+      if (current) {
+        const verified = await searchCourseByWorkIds([current], lookupIds, task.activityName || task.assignmentTitle);
+        if (verified) {
+          result.set(task, getScopedActivityCourse(task, verified, courses));
+          return;
+        }
+      }
       const knownId = result.get(task)?.id;
-      if (!cached?.name || (knownId != null && String(knownId) !== String(cached.id))) return;
-      const current = courses.find((item) => String(item.id) === String(cached.id));
-      if (cached.id && courses.length && !current) return;
-      const fallback = {
-        id: current?.id ?? knownId,
-        name: current?.name || cached.name,
-        teachers: current?.teachers || cached.teachers || "",
-      };
-      result.set(task, getActivityCourse(task, fallback, courses));
+      if (deadlineCourse && (knownId == null || String(knownId) === String(deadlineCourse.id))) {
+        result.set(task, getActivityCourse(task, deadlineCourse, courses));
+      }
     }));
     return result;
   }
@@ -2838,7 +2846,7 @@ function escapeHtml(text) {
   }
 
   function fetchAssignmentInfo(task) {
-    const id = task && (task.activityId || task.id);
+    const id = getTaskActivityId(task);
     if (!id) return Promise.resolve(null);
     if (assignmentInfoCache.has(id)) return assignmentInfoCache.get(id);
     const p = Promise.resolve()
@@ -2893,7 +2901,7 @@ function escapeHtml(text) {
 
   // 生成待办详情地址（供工作台与卡片共用；tabOverride 可指定落点页签如 "second" 直达提交页）
   function buildTaskUrl(task, tabOverride) {
-    const id = task && (task.activityId || task.id);
+    const id = getTaskActivityId(task);
     if (!id) return "";
     const q = (obj) =>
       Object.keys(obj)
@@ -2967,11 +2975,6 @@ function escapeHtml(text) {
     } catch (e) {
       console.warn("[ucloud-Enhanced] 写入课程缓存失败", e);
     }
-  }
-
-  function get(k) {
-    if (!k) return undefined;
-    return readCourseCache()[k];
   }
 
   // 本学期课程列表缓存与跳转
@@ -3072,8 +3075,7 @@ function escapeHtml(text) {
     openTaskUrl(url);
   }
 
-  // 预览URL相关
-  async function getPreviewURL(storageId) {
+  async function getResourcePreview(storageId) {
     const res = await fetch(
       "https://apiucloud.bupt.edu.cn/blade-source/resource/preview-url?resourceId=" +
         encodeURIComponent(storageId)
@@ -3085,8 +3087,11 @@ function escapeHtml(text) {
     if (!json || !json.data || !json.data.previewUrl) {
       throw new Error("预览链接数据缺失");
     }
-    onlinePreview = json.data.onlinePreview ?? null;
-    return json.data.previewUrl;
+    return { url: json.data.previewUrl, onlinePreview: json.data.onlinePreview ?? null };
+  }
+
+  async function getPreviewURL(storageId) {
+    return (await getResourcePreview(storageId)).url;
   }
 
   // ========== [MODULE: 20-workbench.js] 独立工作台（Shadow DOM：待办 / 课程 / 通知 / 二级视图） ==========
@@ -4633,7 +4638,7 @@ function escapeHtml(text) {
       for (const { course, works } of pairs) {
         for (const work of works) {
           if (!wbIsWorkSubmittedActive(work, nowMs)) continue;
-          const wid = work.id || work.activityId;
+          const wid = work.id || getTaskActivityId(work);
           if (wid) {
             const key = JSON.stringify([String(course.id), String(wid)]);
             if (seen.has(key)) continue;
@@ -4979,7 +4984,7 @@ function escapeHtml(text) {
 
             card.addEventListener("click", () => {
               const taskObj = Object.assign({}, work, {
-                activityId: work.id || work.activityId,
+                activityId: work.id || getTaskActivityId(work),
                 activityName: work.assignmentTitle || work.activityName,
                 endTime: endStr,
                 type: 3,
@@ -5119,19 +5124,37 @@ function escapeHtml(text) {
         applyNoticeFilter();
       });
 
-      const markCardRead = (card, item) => {
-        if (card.dataset.unread !== "1") return;
-        card.dataset.unread = "0";
-        card.querySelector(".wb-dot")?.remove();
-        card.querySelector(".wb-notice-hint")?.remove();
-        unreadCount = Math.max(0, unreadCount - 1);
-        syncNoticeCount();
-        if (unreadOnly) applyNoticeFilter();
-        if (item && item.id != null) {
-          apiFetch(
-            "ykt-basics/api/inform/news/readNews?ids=" + encodeURIComponent(item.id),
+      const markingCards = new Set();
+      const markNoticesRead = async (entries) => {
+        const pending = entries.filter(({ card, item }) =>
+          card.dataset.unread === "1" && item.id != null && !markingCards.has(card)
+        );
+        if (!pending.length) return;
+        pending.forEach(({ card }) => markingCards.add(card));
+        try {
+          const ids = pending.map(({ item }) => item.id);
+          const response = await apiFetch(
+            "ykt-basics/api/inform/news/readNews?ids=" + encodeURIComponent(ids.join(",")),
             { method: "POST" }
-          ).catch(() => {});
+          );
+          if (response?.success === false || (response?.code != null && Number(response.code) !== 200)) {
+            throw new Error("平台未确认标记已读");
+          }
+          if (seq !== wbNoticeLoadSeq || !noticeListHost.isConnected) return;
+          for (const { card } of pending) {
+            card.dataset.unread = "0";
+            card.querySelector(".wb-dot")?.remove();
+            card.querySelector(".wb-notice-hint")?.remove();
+          }
+          unreadCount -= pending.length;
+          syncNoticeCount();
+          if (unreadOnly) applyNoticeFilter();
+        } catch (e) {
+          if (seq === wbNoticeLoadSeq && noticeListHost.isConnected) {
+            showNotification("标记已读失败", "通知仍为未读，请稍后重试");
+          }
+        } finally {
+          pending.forEach(({ card }) => markingCards.delete(card));
         }
       };
 
@@ -5161,30 +5184,14 @@ function escapeHtml(text) {
         }
         const trimmedText = noticeText.trim();
         renderTextWithLinks(card.querySelector(".wb-notice-body"), trimmedText);
-        card.addEventListener("click", () => markCardRead(card, item));
-        cards.push({ card, searchText: (titleStr + " " + trimmedText).toLowerCase() });
+        const entry = { card, item, searchText: (titleStr + " " + trimmedText).toLowerCase() };
+        card.addEventListener("click", () => markNoticesRead([entry]));
+        cards.push(entry);
         noticeListHost.appendChild(card);
       });
       readAllBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const unreadIds = [];
-        cards.forEach(({ card: c }, idx) => {
-          if (c.dataset.unread === "1") {
-            c.dataset.unread = "0";
-            c.querySelector(".wb-dot")?.remove();
-            c.querySelector(".wb-notice-hint")?.remove();
-            if (list[idx] && list[idx].id != null) unreadIds.push(list[idx].id);
-          }
-        });
-        unreadCount = 0;
-        syncNoticeCount();
-        if (unreadOnly) applyNoticeFilter();
-        if (unreadIds.length) {
-          apiFetch(
-            "ykt-basics/api/inform/news/readNews?ids=" + encodeURIComponent(unreadIds.join(",")),
-            { method: "POST" }
-          ).catch(() => {});
-        }
+        markNoticesRead(cards);
       });
       pane.appendChild(inner);
     } catch (e) {
@@ -5378,7 +5385,7 @@ function escapeHtml(text) {
   }
 
   async function wbPreviewAttachment(res) {
-    const url = await getPreviewURL(res.resourceId);
+    const { url, onlinePreview } = await getResourcePreview(res.resourceId);
     const filename = res.resourceName || "附件";
     if (settings.preview.autoDownload) {
       downloadFile(url, filename).catch(() => {});
@@ -5488,7 +5495,7 @@ function escapeHtml(text) {
   async function wbOpenAssignmentDetail(task, courseInfo, returnTab = "todo") {
     if (!wbRoot || !task) return;
     wbSaveCurrentScroll();
-    const id = task.activityId || task.id;
+    const id = getTaskActivityId(task);
     const backLabel = returnTab === "courseView" ? "返回课程" : "返回待办";
     const view = { task, course: courseInfo, returnTab };
     wbState.detail = view;
@@ -5847,7 +5854,8 @@ function escapeHtml(text) {
     if (!wbRoot || !course || !course.id) return;
     wbSaveCurrentScroll();
     wbCancelCourseDownload();
-    wbState.courseView = { course, subTab: initialSubTab };
+    const view = { course, subTab: initialSubTab };
+    wbState.courseView = view;
     wbState.detail = null;
     wbState.tab = "courseView";
     wbUpdateTabs();
@@ -5863,13 +5871,7 @@ function escapeHtml(text) {
         fetchCourseWorks(siteId).catch(() => []),
         getExams(siteId).catch(() => []),
       ]);
-      if (
-        wbState.tab !== "courseView" ||
-        !wbState.courseView ||
-        wbState.courseView.course.id !== siteId
-      ) {
-        return;
-      }
+      if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
 
       const groups = wbCollectResourceGroups(tree);
       const allFiles = groups.flatMap((g) => g.files);
@@ -5939,7 +5941,7 @@ function escapeHtml(text) {
       inner.appendChild(subExam);
 
       const switchSub = (sub) => {
-        if (wbState.courseView) wbState.courseView.subTab = sub;
+        view.subTab = sub;
         subBar.querySelectorAll(".wb-subtab").forEach((b) => {
           b.classList.toggle("active", b.dataset.sub === sub);
         });
@@ -6116,7 +6118,7 @@ function escapeHtml(text) {
           }
           card.addEventListener("click", () => {
             const taskObj = Object.assign({}, work, {
-              activityId: work.id || work.activityId,
+              activityId: work.id || getTaskActivityId(work),
               activityName: work.assignmentTitle || work.activityName,
               endTime: endStr,
               type: 3,
@@ -6174,6 +6176,7 @@ function escapeHtml(text) {
 
       switchSub(initialSubTab);
     } catch (e) {
+      if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
       pane.innerHTML =
         `<div class="wb-inner"><div class="wb-detail-bar">` +
         `<button class="wb-back-btn">${WB_ICONS.back}<span>返回课程</span></button>` +
@@ -6309,7 +6312,7 @@ function escapeHtml(text) {
     const byId = new Map();
     const byTitle = new Map();
     for (const task of list) {
-      const id = String(task.activityId || task.id || "");
+      const id = String(getTaskActivityId(task) || "");
       if (id) byId.set(id, byId.has(id) ? null : task);
       const title = (task.activityName || "").trim();
       if (title) byTitle.set(title, byTitle.has(title) ? null : task);
@@ -6805,47 +6808,43 @@ function escapeHtml(text) {
         "https://ucloud.bupt.edu.cn/uclass/course.html#/student/assignmentDetails_fullpage"
       )
     ) {
-      const qIdx = location.href.indexOf("?");
-      const q = new URLSearchParams(qIdx >= 0 ? location.href.slice(qIdx + 1) : "");
+      const assignmentUrl = location.href;
+      const qIdx = assignmentUrl.indexOf("?");
+      const q = new URLSearchParams(qIdx >= 0 ? assignmentUrl.slice(qIdx + 1) : "");
       const id = q.get("assignmentId");
-      const r = get(id);
       const title = q.get("assignmentTitle");
       if (settings.system.betterTitle) {
         const pageTitle = "[作业] " + (title || "详情") + " - 教学云空间";
         document.title = pageTitle;
       }
+      if (!id) return;
+      const detailRequest = getDetail(id)
+        .then((response) => response?.data)
+        .catch((error) => {
+          console.error("获取作业详情失败", error);
+          return null;
+        });
       if (settings.homework.showHomeworkSource) {
-        // 显示相关课程信息
-        let courseForPage = null;
-        if (r) {
-          courseForPage = r;
-          insert(r);
-        } else {
-          if (!id || !title) return;
-          try {
-            const courseInfo = await searchCourse(id, title);
-            if (courseInfo) {
-              courseForPage = courseInfo;
-              insert(courseInfo);
-              set(id, courseInfo);
-            }
-          } catch (e) {
-            console.error("获取课程信息失败", e);
-          }
-        }
-        if (courseForPage) watchAssignmentCourse(courseForPage);
+        detailRequest.then(async (detail) => {
+          const courses = await getCourseList().catch(() => []);
+          const directCourse = detail && getActivityCourse(detail, null, courses);
+          const course = directCourse?.name ? directCourse :
+            await searchCourseByWorkIds(courses, ["id:" + id], title);
+          if (!course?.name || location.href !== assignmentUrl) return;
+          insert(course);
+          if (course.id) set(id, course);
+          watchAssignmentCourse(course);
+        }).catch((error) => console.error("获取课程信息失败", error));
       }
 
       // 处理资源预览和下载
       try {
-        const detail = (await getDetail(id)).data;
-        if (!detail || !detail.assignmentResource) return;
+        const detail = await detailRequest;
+        if (!detail?.assignmentResource || location.href !== assignmentUrl) return;
 
         const filenames = detail.assignmentResource.map((x) => x.resourceName);
-        const urls = await Promise.all(
-          detail.assignmentResource.map((x) => {
-            return getPreviewURL(x.resourceId);
-          })
+        const previews = await Promise.all(
+          detail.assignmentResource.map((resource) => getResourcePreview(resource.resourceId))
         );
 
         const getAttachNodes = () =>
@@ -6854,10 +6853,12 @@ function escapeHtml(text) {
           const list = getAttachNodes();
           return list.length > 0 ? list : null;
         });
-        if (!attachNodes) return;
+        if (!attachNodes || location.href !== assignmentUrl) return;
 
         attachNodes.forEach(
           (x, index) => {
+            const preview = previews[index];
+            if (!preview) return;
             x.querySelector(".by-icon-eye-grey")?.remove();
             x.querySelector(".by-icon-yundown-grey")?.remove();
 
@@ -6866,7 +6867,7 @@ function escapeHtml(text) {
             i.title = "预览";
             i.classList.add("by-icon-eye-grey");
             i.addEventListener("click", () => {
-              const url = urls[index];
+              const { url, onlinePreview } = preview;
               const filename = filenames[index];
               if (settings.preview.autoDownload) {
                 downloadFile(url, filename).catch(() => {});
@@ -6893,7 +6894,7 @@ function escapeHtml(text) {
             i2.title = "下载";
             i2.classList.add("by-icon-yundown-grey");
             i2.addEventListener("click", () => {
-              downloadFile(urls[index], filenames[index]).catch(() => {});
+              downloadFile(preview.url, filenames[index]).catch(() => {});
             });
 
             // 插入按钮

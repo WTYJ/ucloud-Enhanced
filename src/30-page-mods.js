@@ -39,7 +39,7 @@
     const byId = new Map();
     const byTitle = new Map();
     for (const task of list) {
-      const id = String(task.activityId || task.id || "");
+      const id = String(getTaskActivityId(task) || "");
       if (id) byId.set(id, byId.has(id) ? null : task);
       const title = (task.activityName || "").trim();
       if (title) byTitle.set(title, byTitle.has(title) ? null : task);
@@ -535,47 +535,43 @@
         "https://ucloud.bupt.edu.cn/uclass/course.html#/student/assignmentDetails_fullpage"
       )
     ) {
-      const qIdx = location.href.indexOf("?");
-      const q = new URLSearchParams(qIdx >= 0 ? location.href.slice(qIdx + 1) : "");
+      const assignmentUrl = location.href;
+      const qIdx = assignmentUrl.indexOf("?");
+      const q = new URLSearchParams(qIdx >= 0 ? assignmentUrl.slice(qIdx + 1) : "");
       const id = q.get("assignmentId");
-      const r = get(id);
       const title = q.get("assignmentTitle");
       if (settings.system.betterTitle) {
         const pageTitle = "[作业] " + (title || "详情") + " - 教学云空间";
         document.title = pageTitle;
       }
+      if (!id) return;
+      const detailRequest = getDetail(id)
+        .then((response) => response?.data)
+        .catch((error) => {
+          console.error("获取作业详情失败", error);
+          return null;
+        });
       if (settings.homework.showHomeworkSource) {
-        // 显示相关课程信息
-        let courseForPage = null;
-        if (r) {
-          courseForPage = r;
-          insert(r);
-        } else {
-          if (!id || !title) return;
-          try {
-            const courseInfo = await searchCourse(id, title);
-            if (courseInfo) {
-              courseForPage = courseInfo;
-              insert(courseInfo);
-              set(id, courseInfo);
-            }
-          } catch (e) {
-            console.error("获取课程信息失败", e);
-          }
-        }
-        if (courseForPage) watchAssignmentCourse(courseForPage);
+        detailRequest.then(async (detail) => {
+          const courses = await getCourseList().catch(() => []);
+          const directCourse = detail && getActivityCourse(detail, null, courses);
+          const course = directCourse?.name ? directCourse :
+            await searchCourseByWorkIds(courses, ["id:" + id], title);
+          if (!course?.name || location.href !== assignmentUrl) return;
+          insert(course);
+          if (course.id) set(id, course);
+          watchAssignmentCourse(course);
+        }).catch((error) => console.error("获取课程信息失败", error));
       }
 
       // 处理资源预览和下载
       try {
-        const detail = (await getDetail(id)).data;
-        if (!detail || !detail.assignmentResource) return;
+        const detail = await detailRequest;
+        if (!detail?.assignmentResource || location.href !== assignmentUrl) return;
 
         const filenames = detail.assignmentResource.map((x) => x.resourceName);
-        const urls = await Promise.all(
-          detail.assignmentResource.map((x) => {
-            return getPreviewURL(x.resourceId);
-          })
+        const previews = await Promise.all(
+          detail.assignmentResource.map((resource) => getResourcePreview(resource.resourceId))
         );
 
         const getAttachNodes = () =>
@@ -584,10 +580,12 @@
           const list = getAttachNodes();
           return list.length > 0 ? list : null;
         });
-        if (!attachNodes) return;
+        if (!attachNodes || location.href !== assignmentUrl) return;
 
         attachNodes.forEach(
           (x, index) => {
+            const preview = previews[index];
+            if (!preview) return;
             x.querySelector(".by-icon-eye-grey")?.remove();
             x.querySelector(".by-icon-yundown-grey")?.remove();
 
@@ -596,7 +594,7 @@
             i.title = "预览";
             i.classList.add("by-icon-eye-grey");
             i.addEventListener("click", () => {
-              const url = urls[index];
+              const { url, onlinePreview } = preview;
               const filename = filenames[index];
               if (settings.preview.autoDownload) {
                 downloadFile(url, filename).catch(() => {});
@@ -623,7 +621,7 @@
             i2.title = "下载";
             i2.classList.add("by-icon-yundown-grey");
             i2.addEventListener("click", () => {
-              downloadFile(urls[index], filenames[index]).catch(() => {});
+              downloadFile(preview.url, filenames[index]).catch(() => {});
             });
 
             // 插入按钮
