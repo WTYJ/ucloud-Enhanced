@@ -2434,47 +2434,78 @@
     return Array.isArray(records) ? records : [];
   }
 
-  async function fetchCourseActivities(siteId) {
-    const results = await Promise.allSettled([
-      fetchCourseWorks(siteId),
-      fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId)),
-    ]);
-    return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+  function getActivityCourse(activity, fallback = null, courses = courseListCache) {
+    const siteId = activity.siteId;
+    const name = activity.siteName || activity.courseName || "";
+    if (siteId == null || siteId === "") {
+      if (!name || name === fallback?.name) return fallback;
+      return { name, teachers: activity.teacherName || "" };
+    }
+
+    const siteKey = String(siteId);
+    const course = courses?.find((item) => String(item.id) === siteKey) ||
+      (String(fallback?.id) === siteKey ? fallback : null);
+    return {
+      ...course,
+      id: course?.id ?? siteId,
+      name: course?.name || name,
+      teachers: course?.teachers || activity.teacherName || "",
+    };
   }
 
-  // 搜索课程：把一批活动ID匹配到所属课程（作业与测试两类活动并行扫描，支持并发复用）
-  async function searchCourses(nids) {
-    const result = {};
-    const ids = [];
-    for (const id of nids) {
-      const r = get(id);
-      if (r) result[id] = r;
-      else ids.push(id);
-    }
-    if (ids.length === 0) return result;
-
-    // 复用带缓存的课程列表（fetchCurrentSiteList），避免每次重复全量拉取
-    const list = await getCourseList();
-    const idSet = new Set(ids);
-
-    for (let i = 0; i < list.length; i += 5) {
-      const batch = list.slice(i, i + 5);
-      const pairs = await Promise.all(
-        batch.map(async (x) => ({
-          course: x,
-          records: await fetchCourseActivities(x.id),
-        }))
+  async function findCoursesByActivityId(courses, ids, fetchRecords) {
+    const matches = new Map();
+    if (!ids.size) return matches;
+    for (let i = 0; i < courses.length; i += 5) {
+      const batch = courses.slice(i, i + 5);
+      const results = await Promise.allSettled(
+        batch.map((course) => fetchRecords(course.id))
       );
-      for (const { course, records } of pairs) {
-        for (const item of records) {
-          if (idSet.has(item.id)) {
-            result[item.id] = course;
-            set(item.id, course);
-            idSet.delete(item.id);
-            if (idSet.size === 0) return result;
-          }
+      // 任一课程的活动请求失败时，无法确认某个 ID 只出现在一门课。
+      if (results.some((result) => result.status === "rejected")) return new Map();
+      for (const [index, { value: records }] of results.entries()) {
+        const course = batch[index];
+        for (const record of records) {
+          const id = String(record.id || record.activityId || "");
+          if (!ids.has(id)) continue;
+          if (record.siteId != null && record.siteId !== "" && String(record.siteId) !== String(course.id)) continue;
+          if (!matches.has(id)) matches.set(id, course);
+          else if (String(matches.get(id)?.id) !== String(course.id)) matches.set(id, null);
         }
       }
+    }
+
+    return matches;
+  }
+
+  // 保留每条待办的课程归属，作业和测试分别按活动 ID 查找。
+  async function searchCourses(tasks) {
+    const result = new Map();
+    if (!tasks.length) return result;
+    const courses = await getCourseList().catch(() => []);
+    const workIds = new Set();
+    const examIds = new Set();
+    const pending = [];
+    for (const task of tasks) {
+      const course = getActivityCourse(task, null, courses);
+      if (course) result.set(task, course);
+      if (course?.id != null && course.id !== "") continue;
+      const id = String(task.activityId || task.id || "");
+      const type = Number(task.type);
+      const ids = type === 4 ? examIds : type === 3 || type === 5 ? workIds : null;
+      if (!id || !ids) continue;
+      ids.add(id);
+      pending.push({ task, id, type });
+    }
+    const [works, exams] = await Promise.all([
+      findCoursesByActivityId(courses, workIds, fetchCourseWorks),
+      findCoursesByActivityId(courses, examIds, (siteId) =>
+        fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId))
+      ),
+    ]);
+    for (const { task, id, type } of pending) {
+      const course = (type === 4 ? exams : works).get(id);
+      if (course) result.set(task, getActivityCourse(task, course));
     }
     return result;
   }

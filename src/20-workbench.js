@@ -1539,8 +1539,11 @@
         for (const work of works) {
           if (!wbIsWorkSubmittedActive(work, nowMs)) continue;
           const wid = work.id || work.activityId;
-          if (wid && seen.has(wid)) continue;
-          if (wid) seen.add(wid);
+          if (wid) {
+            const key = JSON.stringify([String(course.id), String(wid)]);
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
           const endStr = work.assignmentEndTime || work.endTime;
           const endDate = parseDeadline(endStr);
           if (!endDate) continue;
@@ -1550,6 +1553,16 @@
     }
     collected.sort((a, b) => a.endDate.getTime() - b.endDate.getTime());
     return collected;
+  }
+
+  function wbCountCourse(courseCounts, course) {
+    const name = course?.name || "未知课程";
+    const id = course?.id;
+    const key = id != null && id !== "" ? "id:" + id : "name:" + name;
+    const entry = courseCounts.get(key);
+    if (entry) entry.count++;
+    else courseCounts.set(key, { id, name, count: 1 });
+    return key;
   }
 
   function wbAttachCourseFilter(filterBar, cardsList, totalCount, courseCounts) {
@@ -1581,7 +1594,14 @@
       filterBar.appendChild(chip);
     };
     addChip(`全部 (${totalCount})`, "");
-    courseCounts.forEach((cnt, name) => addChip(`${name} (${cnt})`, name));
+    const nameCounts = new Map();
+    for (const { name } of courseCounts.values()) {
+      nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+    }
+    courseCounts.forEach(({ id, name, count }, key) => {
+      const label = nameCounts.get(name) > 1 && id != null && id !== "" ? `${name} · ${id}` : name;
+      addChip(`${label} (${count})`, key);
+    });
     applyFilter(courseCounts.has(selectedCourse) ? selectedCourse : "");
     filterBar.hidden = false;
   }
@@ -1674,7 +1694,7 @@
         const expiredListEl = expiredBox.querySelector(".wb-expired-list");
         subPending.appendChild(expiredBox);
 
-        const taskCourses = new Map();
+        let taskCourses = new Map();
         let coursesResolved = false;
 
         const syncPendingViews = () => {
@@ -1695,16 +1715,12 @@
             const courseCounts = new Map();
             const pendingById = new Map();
             activeItems.forEach(({ card, task }) => {
-              const tid = task.activityId || task.id;
-              const info = taskCourses.get(tid);
-              if (info && info.id !== undefined && info.id !== null) {
+              const info = taskCourses.get(task);
+              if (info?.id != null && info.id !== "") {
                 const cid = String(info.id);
                 pendingById.set(cid, (pendingById.get(cid) || 0) + 1);
               }
-              const courseName = info ? info.name : "未知课程";
-              if (card && card.isConnected) {
-                courseCounts.set(courseName, (courseCounts.get(courseName) || 0) + 1);
-              }
+              if (card.isConnected) card.dataset.course = wbCountCourse(courseCounts, info);
             });
             wbCoursePendingCounts = pendingById;
             if (wbCourseGridRerender) wbCourseGridRerender();
@@ -1737,19 +1753,31 @@
           if (changed) syncPendingViews();
         };
 
+        const renderCourse = (card, info, fallback) => {
+          const courseEl = card.querySelector(".wb-course");
+          courseEl.textContent = info?.name || fallback;
+          if (info?.teachers) {
+            const tSpan = document.createElement("span");
+            tSpan.className = "wb-course-teacher";
+            tSpan.textContent = " · " + wbFormatTeachers(info.teachers);
+            courseEl.appendChild(tSpan);
+          }
+        };
+
         tasks.forEach((task) => {
-          const tid = task.activityId || task.id;
           const card = document.createElement("div");
           card.className = "wb-card";
           card.innerHTML =
             '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
-            '<div class="wb-course">课程加载中…</div><div class="wb-meta"></div>';
+            '<div class="wb-course"></div><div class="wb-meta"></div>';
           card.querySelector(".wb-card-title").textContent = task.activityName || task.assignmentTitle || "未命名作业";
+          const directCourse = getActivityCourse(task);
+          renderCourse(card, directCourse, "课程加载中…");
           wbRenderTodoMeta(card, task, null);
           card.addEventListener("click", () => {
             const t = Number(task.type);
             if (t === 3 || t === 5) {
-              wbOpenAssignmentDetail(task, taskCourses.get(tid) || get(tid) || null, "todo");
+              wbOpenAssignmentDetail(task, taskCourses.get(task) || directCourse, "todo");
             } else {
               const url = buildTaskUrl(task);
               if (url) {
@@ -1768,29 +1796,13 @@
           });
         });
         wbStartTicker();
-        const ids = tasks.map((t) => t.activityId || t.id).filter(Boolean);
-        searchCourses(ids)
-          .catch(() => ({}))
+        searchCourses(tasks)
           .then((infos) => {
             if (seq !== wbTodoLoadSeq) return;
+            taskCourses = infos;
             coursesResolved = true;
             wbTodoCards.forEach(({ card, task }) => {
-              const tid = task.activityId || task.id;
-              const info = infos[tid];
-              if (info) taskCourses.set(tid, info);
-              const courseName = info ? info.name : "未知课程";
-              if (card && card.isConnected) {
-                card.dataset.course = courseName;
-                const courseEl = card.querySelector(".wb-course");
-                courseEl.textContent = "";
-                courseEl.appendChild(document.createTextNode(courseName));
-                if (info && info.teachers) {
-                  const tSpan = document.createElement("span");
-                  tSpan.className = "wb-course-teacher";
-                  tSpan.textContent = " · " + wbFormatTeachers(info.teachers);
-                  courseEl.appendChild(tSpan);
-                }
-              }
+              if (card.isConnected) renderCourse(card, infos.get(task), "未知课程");
             });
             syncPendingViews();
           })
@@ -1830,8 +1842,7 @@
             card.className = "wb-card";
             card.dataset.urgency = "later";
             const courseName = (course && course.name) || "未知课程";
-            card.dataset.course = courseName;
-            courseCounts.set(courseName, (courseCounts.get(courseName) || 0) + 1);
+            card.dataset.course = wbCountCourse(courseCounts, course);
 
             card.innerHTML =
               '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
@@ -2432,18 +2443,20 @@
       titleEl.textContent = titleText;
       hero.appendChild(titleEl);
 
-      const courseLabel = courseInfo
-        ? courseInfo.name + (courseInfo.teachers ? " · " + courseInfo.teachers : "")
-        : d.siteName || d.courseName || "";
+      const course = getActivityCourse(task, getActivityCourse(d, view.course));
+      view.course = course;
+      const courseLabel = course?.name
+        ? course.name + (course.teachers ? " · " + course.teachers : "")
+        : "";
       if (courseLabel) {
         const courseBtn = document.createElement("button");
-        courseBtn.className = "wb-detail-course" + (courseInfo && courseInfo.id ? "" : " static");
+        courseBtn.className = "wb-detail-course" + (course?.id ? "" : " static");
         courseBtn.innerHTML = `${WB_ICONS.book}<span></span>`;
         courseBtn.querySelector("span").textContent = courseLabel;
-        if (courseInfo && courseInfo.id) {
+        if (course?.id) {
           courseBtn.title = "点击进入课程空间";
           courseBtn.addEventListener("click", () => {
-            wbOpenCourseView(courseInfo);
+            wbOpenCourseView(course);
           });
         }
         hero.appendChild(courseBtn);

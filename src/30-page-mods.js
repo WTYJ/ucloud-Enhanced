@@ -20,11 +20,9 @@
 
   async function injectTodoCourseNames(list) {
     if (!list || !list.length) return;
-    const ids = list.map((x) => x.activityId).filter(Boolean);
-    if (!ids.length) return;
-    let infos = {};
+    let infos;
     try {
-      infos = await searchCourses(ids);
+      infos = await searchCourses(list);
     } catch (e) {
       return;
     }
@@ -41,19 +39,20 @@
     const byId = new Map();
     const byTitle = new Map();
     for (const task of list) {
-      if (task.activityId) byId.set(String(task.activityId), task);
+      const id = String(task.activityId || task.id || "");
+      if (id) byId.set(id, byId.has(id) ? null : task);
       const title = (task.activityName || "").trim();
       if (title) byTitle.set(title, byTitle.has(title) ? null : task);
     }
     nodes.forEach((node) => {
       const { id, title, key } = readTodoCardIdentity(node);
       const task = id ? byId.get(id) : byTitle.get(title);
-      const info = task && infos[task.activityId];
+      const info = infos.get(task);
       const host = node.querySelector(".activity-box") || node.children[1];
       node.dataset.yzCourseKey = key;
       if (!host) return;
       let el = host.querySelector(".yz-course-line");
-      if (!info) {
+      if (!info?.name) {
         el?.remove();
         return;
       }
@@ -62,7 +61,7 @@
         el.className = "yz-course-line";
         host.insertAdjacentElement("afterbegin", el);
       }
-      const label = info.name + "(" + info.teachers + ")";
+      const label = info.teachers ? info.name + "(" + info.teachers + ")" : info.name;
       if (el.textContent !== label) el.textContent = label;
     });
   }

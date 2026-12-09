@@ -2531,47 +2531,78 @@ function escapeHtml(text) {
     return Array.isArray(records) ? records : [];
   }
 
-  async function fetchCourseActivities(siteId) {
-    const results = await Promise.allSettled([
-      fetchCourseWorks(siteId),
-      fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId)),
-    ]);
-    return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+  function getActivityCourse(activity, fallback = null, courses = courseListCache) {
+    const siteId = activity.siteId;
+    const name = activity.siteName || activity.courseName || "";
+    if (siteId == null || siteId === "") {
+      if (!name || name === fallback?.name) return fallback;
+      return { name, teachers: activity.teacherName || "" };
+    }
+
+    const siteKey = String(siteId);
+    const course = courses?.find((item) => String(item.id) === siteKey) ||
+      (String(fallback?.id) === siteKey ? fallback : null);
+    return {
+      ...course,
+      id: course?.id ?? siteId,
+      name: course?.name || name,
+      teachers: course?.teachers || activity.teacherName || "",
+    };
   }
 
-  // 搜索课程：把一批活动ID匹配到所属课程（作业与测试两类活动并行扫描，支持并发复用）
-  async function searchCourses(nids) {
-    const result = {};
-    const ids = [];
-    for (const id of nids) {
-      const r = get(id);
-      if (r) result[id] = r;
-      else ids.push(id);
-    }
-    if (ids.length === 0) return result;
-
-    // 复用带缓存的课程列表（fetchCurrentSiteList），避免每次重复全量拉取
-    const list = await getCourseList();
-    const idSet = new Set(ids);
-
-    for (let i = 0; i < list.length; i += 5) {
-      const batch = list.slice(i, i + 5);
-      const pairs = await Promise.all(
-        batch.map(async (x) => ({
-          course: x,
-          records: await fetchCourseActivities(x.id),
-        }))
+  async function findCoursesByActivityId(courses, ids, fetchRecords) {
+    const matches = new Map();
+    if (!ids.size) return matches;
+    for (let i = 0; i < courses.length; i += 5) {
+      const batch = courses.slice(i, i + 5);
+      const results = await Promise.allSettled(
+        batch.map((course) => fetchRecords(course.id))
       );
-      for (const { course, records } of pairs) {
-        for (const item of records) {
-          if (idSet.has(item.id)) {
-            result[item.id] = course;
-            set(item.id, course);
-            idSet.delete(item.id);
-            if (idSet.size === 0) return result;
-          }
+      // 任一课程的活动请求失败时，无法确认某个 ID 只出现在一门课。
+      if (results.some((result) => result.status === "rejected")) return new Map();
+      for (const [index, { value: records }] of results.entries()) {
+        const course = batch[index];
+        for (const record of records) {
+          const id = String(record.id || record.activityId || "");
+          if (!ids.has(id)) continue;
+          if (record.siteId != null && record.siteId !== "" && String(record.siteId) !== String(course.id)) continue;
+          if (!matches.has(id)) matches.set(id, course);
+          else if (String(matches.get(id)?.id) !== String(course.id)) matches.set(id, null);
         }
       }
+    }
+
+    return matches;
+  }
+
+  // 保留每条待办的课程归属，作业和测试分别按活动 ID 查找。
+  async function searchCourses(tasks) {
+    const result = new Map();
+    if (!tasks.length) return result;
+    const courses = await getCourseList().catch(() => []);
+    const workIds = new Set();
+    const examIds = new Set();
+    const pending = [];
+    for (const task of tasks) {
+      const course = getActivityCourse(task, null, courses);
+      if (course) result.set(task, course);
+      if (course?.id != null && course.id !== "") continue;
+      const id = String(task.activityId || task.id || "");
+      const type = Number(task.type);
+      const ids = type === 4 ? examIds : type === 3 || type === 5 ? workIds : null;
+      if (!id || !ids) continue;
+      ids.add(id);
+      pending.push({ task, id, type });
+    }
+    const [works, exams] = await Promise.all([
+      findCoursesByActivityId(courses, workIds, fetchCourseWorks),
+      findCoursesByActivityId(courses, examIds, (siteId) =>
+        fetchCachedCourseItems(courseExamsCache, siteId, () => getExams(siteId))
+      ),
+    ]);
+    for (const { task, id, type } of pending) {
+      const course = (type === 4 ? exams : works).get(id);
+      if (course) result.set(task, getActivityCourse(task, course));
     }
     return result;
   }
@@ -4479,8 +4510,11 @@ function escapeHtml(text) {
         for (const work of works) {
           if (!wbIsWorkSubmittedActive(work, nowMs)) continue;
           const wid = work.id || work.activityId;
-          if (wid && seen.has(wid)) continue;
-          if (wid) seen.add(wid);
+          if (wid) {
+            const key = JSON.stringify([String(course.id), String(wid)]);
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
           const endStr = work.assignmentEndTime || work.endTime;
           const endDate = parseDeadline(endStr);
           if (!endDate) continue;
@@ -4490,6 +4524,16 @@ function escapeHtml(text) {
     }
     collected.sort((a, b) => a.endDate.getTime() - b.endDate.getTime());
     return collected;
+  }
+
+  function wbCountCourse(courseCounts, course) {
+    const name = course?.name || "未知课程";
+    const id = course?.id;
+    const key = id != null && id !== "" ? "id:" + id : "name:" + name;
+    const entry = courseCounts.get(key);
+    if (entry) entry.count++;
+    else courseCounts.set(key, { id, name, count: 1 });
+    return key;
   }
 
   function wbAttachCourseFilter(filterBar, cardsList, totalCount, courseCounts) {
@@ -4521,7 +4565,14 @@ function escapeHtml(text) {
       filterBar.appendChild(chip);
     };
     addChip(`全部 (${totalCount})`, "");
-    courseCounts.forEach((cnt, name) => addChip(`${name} (${cnt})`, name));
+    const nameCounts = new Map();
+    for (const { name } of courseCounts.values()) {
+      nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+    }
+    courseCounts.forEach(({ id, name, count }, key) => {
+      const label = nameCounts.get(name) > 1 && id != null && id !== "" ? `${name} · ${id}` : name;
+      addChip(`${label} (${count})`, key);
+    });
     applyFilter(courseCounts.has(selectedCourse) ? selectedCourse : "");
     filterBar.hidden = false;
   }
@@ -4614,7 +4665,7 @@ function escapeHtml(text) {
         const expiredListEl = expiredBox.querySelector(".wb-expired-list");
         subPending.appendChild(expiredBox);
 
-        const taskCourses = new Map();
+        let taskCourses = new Map();
         let coursesResolved = false;
 
         const syncPendingViews = () => {
@@ -4635,16 +4686,12 @@ function escapeHtml(text) {
             const courseCounts = new Map();
             const pendingById = new Map();
             activeItems.forEach(({ card, task }) => {
-              const tid = task.activityId || task.id;
-              const info = taskCourses.get(tid);
-              if (info && info.id !== undefined && info.id !== null) {
+              const info = taskCourses.get(task);
+              if (info?.id != null && info.id !== "") {
                 const cid = String(info.id);
                 pendingById.set(cid, (pendingById.get(cid) || 0) + 1);
               }
-              const courseName = info ? info.name : "未知课程";
-              if (card && card.isConnected) {
-                courseCounts.set(courseName, (courseCounts.get(courseName) || 0) + 1);
-              }
+              if (card.isConnected) card.dataset.course = wbCountCourse(courseCounts, info);
             });
             wbCoursePendingCounts = pendingById;
             if (wbCourseGridRerender) wbCourseGridRerender();
@@ -4677,19 +4724,31 @@ function escapeHtml(text) {
           if (changed) syncPendingViews();
         };
 
+        const renderCourse = (card, info, fallback) => {
+          const courseEl = card.querySelector(".wb-course");
+          courseEl.textContent = info?.name || fallback;
+          if (info?.teachers) {
+            const tSpan = document.createElement("span");
+            tSpan.className = "wb-course-teacher";
+            tSpan.textContent = " · " + wbFormatTeachers(info.teachers);
+            courseEl.appendChild(tSpan);
+          }
+        };
+
         tasks.forEach((task) => {
-          const tid = task.activityId || task.id;
           const card = document.createElement("div");
           card.className = "wb-card";
           card.innerHTML =
             '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
-            '<div class="wb-course">课程加载中…</div><div class="wb-meta"></div>';
+            '<div class="wb-course"></div><div class="wb-meta"></div>';
           card.querySelector(".wb-card-title").textContent = task.activityName || task.assignmentTitle || "未命名作业";
+          const directCourse = getActivityCourse(task);
+          renderCourse(card, directCourse, "课程加载中…");
           wbRenderTodoMeta(card, task, null);
           card.addEventListener("click", () => {
             const t = Number(task.type);
             if (t === 3 || t === 5) {
-              wbOpenAssignmentDetail(task, taskCourses.get(tid) || get(tid) || null, "todo");
+              wbOpenAssignmentDetail(task, taskCourses.get(task) || directCourse, "todo");
             } else {
               const url = buildTaskUrl(task);
               if (url) {
@@ -4708,29 +4767,13 @@ function escapeHtml(text) {
           });
         });
         wbStartTicker();
-        const ids = tasks.map((t) => t.activityId || t.id).filter(Boolean);
-        searchCourses(ids)
-          .catch(() => ({}))
+        searchCourses(tasks)
           .then((infos) => {
             if (seq !== wbTodoLoadSeq) return;
+            taskCourses = infos;
             coursesResolved = true;
             wbTodoCards.forEach(({ card, task }) => {
-              const tid = task.activityId || task.id;
-              const info = infos[tid];
-              if (info) taskCourses.set(tid, info);
-              const courseName = info ? info.name : "未知课程";
-              if (card && card.isConnected) {
-                card.dataset.course = courseName;
-                const courseEl = card.querySelector(".wb-course");
-                courseEl.textContent = "";
-                courseEl.appendChild(document.createTextNode(courseName));
-                if (info && info.teachers) {
-                  const tSpan = document.createElement("span");
-                  tSpan.className = "wb-course-teacher";
-                  tSpan.textContent = " · " + wbFormatTeachers(info.teachers);
-                  courseEl.appendChild(tSpan);
-                }
-              }
+              if (card.isConnected) renderCourse(card, infos.get(task), "未知课程");
             });
             syncPendingViews();
           })
@@ -4770,8 +4813,7 @@ function escapeHtml(text) {
             card.className = "wb-card";
             card.dataset.urgency = "later";
             const courseName = (course && course.name) || "未知课程";
-            card.dataset.course = courseName;
-            courseCounts.set(courseName, (courseCounts.get(courseName) || 0) + 1);
+            card.dataset.course = wbCountCourse(courseCounts, course);
 
             card.innerHTML =
               '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
@@ -5372,18 +5414,20 @@ function escapeHtml(text) {
       titleEl.textContent = titleText;
       hero.appendChild(titleEl);
 
-      const courseLabel = courseInfo
-        ? courseInfo.name + (courseInfo.teachers ? " · " + courseInfo.teachers : "")
-        : d.siteName || d.courseName || "";
+      const course = getActivityCourse(task, getActivityCourse(d, view.course));
+      view.course = course;
+      const courseLabel = course?.name
+        ? course.name + (course.teachers ? " · " + course.teachers : "")
+        : "";
       if (courseLabel) {
         const courseBtn = document.createElement("button");
-        courseBtn.className = "wb-detail-course" + (courseInfo && courseInfo.id ? "" : " static");
+        courseBtn.className = "wb-detail-course" + (course?.id ? "" : " static");
         courseBtn.innerHTML = `${WB_ICONS.book}<span></span>`;
         courseBtn.querySelector("span").textContent = courseLabel;
-        if (courseInfo && courseInfo.id) {
+        if (course?.id) {
           courseBtn.title = "点击进入课程空间";
           courseBtn.addEventListener("click", () => {
-            wbOpenCourseView(courseInfo);
+            wbOpenCourseView(course);
           });
         }
         hero.appendChild(courseBtn);
@@ -6119,11 +6163,9 @@ function escapeHtml(text) {
 
   async function injectTodoCourseNames(list) {
     if (!list || !list.length) return;
-    const ids = list.map((x) => x.activityId).filter(Boolean);
-    if (!ids.length) return;
-    let infos = {};
+    let infos;
     try {
-      infos = await searchCourses(ids);
+      infos = await searchCourses(list);
     } catch (e) {
       return;
     }
@@ -6140,19 +6182,20 @@ function escapeHtml(text) {
     const byId = new Map();
     const byTitle = new Map();
     for (const task of list) {
-      if (task.activityId) byId.set(String(task.activityId), task);
+      const id = String(task.activityId || task.id || "");
+      if (id) byId.set(id, byId.has(id) ? null : task);
       const title = (task.activityName || "").trim();
       if (title) byTitle.set(title, byTitle.has(title) ? null : task);
     }
     nodes.forEach((node) => {
       const { id, title, key } = readTodoCardIdentity(node);
       const task = id ? byId.get(id) : byTitle.get(title);
-      const info = task && infos[task.activityId];
+      const info = infos.get(task);
       const host = node.querySelector(".activity-box") || node.children[1];
       node.dataset.yzCourseKey = key;
       if (!host) return;
       let el = host.querySelector(".yz-course-line");
-      if (!info) {
+      if (!info?.name) {
         el?.remove();
         return;
       }
@@ -6161,7 +6204,7 @@ function escapeHtml(text) {
         el.className = "yz-course-line";
         host.insertAdjacentElement("afterbegin", el);
       }
-      const label = info.name + "(" + info.teachers + ")";
+      const label = info.teachers ? info.name + "(" + info.teachers + ")" : info.name;
       if (el.textContent !== label) el.textContent = label;
     });
   }
