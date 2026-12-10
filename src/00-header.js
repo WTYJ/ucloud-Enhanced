@@ -5,9 +5,6 @@
 // @description  独立工作台（待办/课程/通知/资源一站式管理），自动深色模式，Office 365 与浏览器原生 PDF 预览，作业所属课程直达，解除复制限制，课件下载增强，优化页面标题
 // @author       WTYJ (基于 uarix/ucloud-Evolved 二次开发)
 // @match        https://ucloud.bupt.edu.cn/*
-// @match        https://ucloud.bupt.edu.cn/uclass/course.html*
-// @match        https://ucloud.bupt.edu.cn/uclass/*
-// @match        https://ucloud.bupt.edu.cn/office/*
 // @icon         https://ucloud.bupt.edu.cn/favicon.ico
 // @connect      github.com
 // @connect      raw.githubusercontent.com
@@ -25,6 +22,7 @@
 // ==/UserScript==
 
 const OFFICE_EXT_RE = /\.(xlsx?|docx?|pptx?)$/i;
+const OFFICE_VIEWER_URL = "https://view.officeapps.live.com/op/view.aspx?src=";
 
 function escapeHtml(text) {
   return String(text == null ? "" : text).replace(/[&<>"']/g, (ch) => ({
@@ -63,9 +61,7 @@ function escapeHtml(text) {
           return;
         }
         if (window.stop) window.stop();
-        location.href =
-          "https://view.officeapps.live.com/op/view.aspx?src=" +
-          encodeURIComponent(viewURL.toString());
+        location.href = OFFICE_VIEWER_URL + encodeURIComponent(viewURL.toString());
         return;
       } else if (/\.pdf$/i.test(filename)) {
         if (!GM_getValue("preview_autoSwitchPdf", true)) {

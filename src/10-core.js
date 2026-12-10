@@ -2,171 +2,133 @@
   document.addEventListener("DOMContentLoaded", initializeExtension);
   const settingsConfig = {
     workbench: {
-      emoji: '🧩',
-      title: '工作台',
-      items: {
-        entry: {
-          type: 'checkbox',
-          label: '显示工作台入口',
-          description: '在悬浮球快捷面板显示「打开工作台」。',
-          defaultValue: true
-        },
-        autoOpen: {
-          type: 'checkbox',
-          quick: true,
-          label: '进入页面自动打开工作台',
-          description: '每次打开或刷新页面后自动弹出工作台。',
-          defaultValue: true
-        },
-        fullscreen: {
-          type: 'checkbox',
-          quick: true,
-          label: '工作台全屏',
-          description: '工作台以全屏铺满窗口的方式打开（关闭时为居中浮窗）。',
-          defaultValue: false
-        }
+      entry: {
+        label: '显示工作台入口',
+        description: '在悬浮球快捷面板显示「打开工作台」。',
+        defaultValue: true
+      },
+      autoOpen: {
+        label: '进入页面自动打开工作台',
+        description: '每次打开或刷新页面后自动弹出工作台。',
+        defaultValue: true
+      },
+      fullscreen: {
+        label: '工作台全屏',
+        description: '工作台以全屏铺满窗口的方式打开（关闭时为居中浮窗）。',
+        defaultValue: false
       }
     },
     home: {
-      emoji: '👤',
-      title: '个人主页',
-      items: {
-        useBiggerButton: {
-          type: 'checkbox',
-          label: '加大翻页按钮尺寸',
-          description: '增大个人主页翻页按钮的尺寸和点击区域，提升操作便捷性。',
-          defaultValue: true
-        },
-        useWheelPageTurner: {
-          type: 'checkbox',
-          label: '使用鼠标滚轮翻页',
-          description: '可以使用鼠标滚轮来翻动个人主页的"本学期课程"和"待办"。',
-          defaultValue: true
-        },
-        showTodoCourseName: {
-          type: 'checkbox',
-          label: '待办显示所属课程',
-          description: '在个人主页的待办条目上显示所属课程与教师，方便区分不同课程的作业。',
-          defaultValue: true
-        },
-      }
+      useBiggerButton: {
+        label: '加大翻页按钮尺寸',
+        description: '增大个人主页翻页按钮的尺寸和点击区域，提升操作便捷性。',
+        defaultValue: true
+      },
+      useWheelPageTurner: {
+        label: '使用鼠标滚轮翻页',
+        description: '可以使用鼠标滚轮来翻动个人主页的"本学期课程"和"待办"。',
+        defaultValue: true
+      },
+      showTodoCourseName: {
+        label: '待办显示所属课程',
+        description: '在个人主页的待办条目上显示所属课程与教师，方便区分不同课程的作业。',
+        defaultValue: true
+      },
     },
     preview: {
-      emoji: '🖼️',
-      title: '课件预览',
-      items: {
-        autoSwitchOffice: {
-          type: 'checkbox',
-          label: '使用 Office365 预览 Office 文件',
-          description: '使用微软 Office365 在线服务渲染预览 Office 文档，排版还原最好，但需要联网。',
-          defaultValue: false
-        },
-        autoSwitchPdf: {
-          type: 'checkbox',
-          label: '使用浏览器原生阅读器预览 PDF 文件',
-          description: '使用系统（浏览器）原生的阅读器预览PDF文档，提供更好的浏览体验。移动端及部分平板可能不支持。',
-          defaultValue: true
-        },
-        autoDownload: {
-          type: 'checkbox',
-          label: '预览课件时自动下载',
-          description: '当打开课件预览时，自动触发下载操作，方便存储课件到本地。',
-          defaultValue: false
-        },
-        autoClosePopup: {
-          type: 'checkbox',
-          label: '自动关闭预览时的学习弹窗',
-          description: '自动关闭预览时出现的"您已经在学习"及同类弹窗。',
-          defaultValue: true
-        },
-        hideTimer: {
-          type: 'checkbox',
-          label: '隐藏预览界面的倒计时',
-          description: '隐藏课件预览页面的倒计时显示。',
-          defaultValue: true
-        }
+      autoSwitchOffice: {
+        label: '使用 Office365 预览 Office 文件',
+        description: '使用微软 Office365 在线服务渲染预览 Office 文档，排版还原最好，但需要联网。',
+        defaultValue: false
+      },
+      autoSwitchPdf: {
+        label: '使用浏览器原生阅读器预览 PDF 文件',
+        description: '使用系统（浏览器）原生的阅读器预览PDF文档，提供更好的浏览体验。移动端及部分平板可能不支持。',
+        defaultValue: true
+      },
+      autoDownload: {
+        label: '预览课件时自动下载',
+        description: '当打开课件预览时，自动触发下载操作，方便存储课件到本地。',
+        defaultValue: false
+      },
+      autoClosePopup: {
+        label: '自动关闭预览时的学习弹窗',
+        description: '自动关闭预览时出现的"您已经在学习"及同类弹窗。',
+        defaultValue: true
+      },
+      hideTimer: {
+        label: '隐藏预览界面的倒计时',
+        description: '隐藏课件预览页面的倒计时显示。',
+        defaultValue: true
       }
     },
     course: {
-      emoji: '📚',
-      title: '课程资源',
-      items: {
-        addBatchDownload: {
-          type: 'checkbox',
-          label: '增加全部下载按钮',
-          description: '增加全部下载按钮，方便一键下载课程中的所有课件。',
-          defaultValue: false
-        },
-        showAllDownloadButoon: {
-          type: 'checkbox',
-          label: '下载按钮常驻显示',
-          description: '在资源页让下载按钮常驻显示，无需悬停才出现。',
-          defaultValue: true
-        }
+      addBatchDownload: {
+        label: '增加全部下载按钮',
+        description: '增加全部下载按钮，方便一键下载课程中的所有课件。',
+        defaultValue: false
+      },
+      showAllDownloadButoon: {
+        label: '下载按钮常驻显示',
+        description: '在资源页让下载按钮常驻显示，无需悬停才出现。',
+        defaultValue: true
       }
     },
     homework: {
-      emoji: '📝',
-      title: '作业详情',
-      items: {
-        showHomeworkSource: {
-          type: 'checkbox',
-          label: '显示作业所属课程',
-          description: '在作业详情页显示作业所属的课程名称，便于区分不同课程的作业；点击课程名可直接进入课程主页。',
-          defaultValue: true
-        }
+      showHomeworkSource: {
+        label: '显示作业所属课程',
+        description: '在作业详情页显示作业所属的课程名称，便于区分不同课程的作业；点击课程名可直接进入课程主页。',
+        defaultValue: true
       }
     },
     system: {
-      emoji: '⚙️',
-      title: '系统设置',
-      items: {
-        darkMode: {
-          type: 'checkbox',
-          quick: true,
-          label: '自动切换深色模式',
-          description: '跟随操作系统的深色外观自动切换（系统切换时即时生效）；关闭后始终使用浅色主题。',
-          defaultValue: true
-        },
-        betterTitle: {
-          type: 'checkbox',
-          label: '优化页面标题',
-          description: '优化浏览器标签页的标题显示，更直观地反映当前页面内容。',
-          defaultValue: true
-        },
-        unlockCopy: {
-          type: 'checkbox',
-          label: '解除复制限制',
-          description: '解除全局的复制限制，方便摘录内容进行学习笔记。',
-          defaultValue: true
-        },
-        autoUpdate: {
-          type: 'checkbox',
-          label: '自动检查更新',
-          description: '每次打开页面启动时自动检查一次新版本，发现更新时弹窗提醒（油猴的原生更新是静默的，弹窗能让你感知版本变化）。',
-          defaultValue: true
-        },
-        showConfigButton: {
-          type: 'checkbox',
-          label: '显示悬浮球',
-          description: '在页面显示可拖动的助手悬浮球（点击打开快捷面板）；关闭后仍可从油猴菜单打开设置。',
-          defaultValue: true
-        }
+      darkMode: {
+        label: '自动切换深色模式',
+        description: '跟随操作系统的深色外观自动切换（系统切换时即时生效）；关闭后始终使用浅色主题。',
+        defaultValue: true
+      },
+      betterTitle: {
+        label: '优化页面标题',
+        description: '优化浏览器标签页的标题显示，更直观地反映当前页面内容。',
+        defaultValue: true
+      },
+      unlockCopy: {
+        label: '解除复制限制',
+        description: '解除全局的复制限制，方便摘录内容进行学习笔记。',
+        defaultValue: true
+      },
+      autoUpdate: {
+        label: '自动检查更新',
+        description: '每次打开页面启动时自动检查一次新版本，发现更新时弹窗提醒（油猴的原生更新是静默的，弹窗能让你感知版本变化）。',
+        defaultValue: true
+      },
+      showConfigButton: {
+        label: '显示悬浮球',
+        description: '在页面显示可拖动的助手悬浮球（点击打开快捷面板）；关闭后仍可从油猴菜单打开设置。',
+        defaultValue: true
       }
     }
   };
 
-  // 从配置自动生成settings对象
   const settings = {};
-  Object.keys(settingsConfig).forEach(category => {
+  for (const [category, items] of Object.entries(settingsConfig)) {
     settings[category] = {};
-    const items = settingsConfig[category].items;
-    Object.keys(items).forEach(key => {
-      const item = items[key];
-      const settingId = `${category}_${key}`;
-      settings[category][key] = GM_getValue(settingId, item.defaultValue);
-    });
-  });
+    for (const [key, item] of Object.entries(items)) {
+      settings[category][key] = GM_getValue(`${category}_${key}`, item.defaultValue);
+    }
+  }
+
+  function saveSetting(category, key, value) {
+    const settingId = `${category}_${key}`;
+    settings[category][key] = value;
+    GM_setValue(settingId, value);
+    document
+      .querySelectorAll(`input[id="${settingId}"], input[data-setting-id="${settingId}"]`)
+      .forEach((input) => {
+        if (input.checked !== value) input.checked = value;
+      });
+    return settingId;
+  }
 
   // ===== 深色模式 v2：CSSOM 样式表自动重写（全站兜底）+ 手写现代色板精调（对齐工作台）=====
   // 彻底告别逐 DOM 元素 getComputedStyle 遍历与 pointerover 监听：
@@ -745,11 +707,7 @@
         "显示悬浮球：" +
         (settings.system.showConfigButton ? "已启用" : "已禁用"),
       () => {
-        settings.system.showConfigButton = !settings.system.showConfigButton;
-        GM_setValue(
-          "system_showConfigButton",
-          settings.system.showConfigButton
-        );
+        saveSetting("system", "showConfigButton", !settings.system.showConfigButton);
         location.reload();
       }
     );
@@ -759,48 +717,19 @@
         "自动深色模式：" +
         (settings.system.darkMode ? "已开启" : "已关闭"),
       () => {
-        settings.system.darkMode = !settings.system.darkMode;
-        GM_setValue("system_darkMode", settings.system.darkMode);
+        saveSetting("system", "darkMode", !settings.system.darkMode);
         location.reload();
       }
     );
 
     GM_registerMenuCommand("⚙️ 打开插件设置", toggleSettingsPanel);
   }
-  /**
-   * 通用标签页打开函数
-   * @param {string} url - 要打开的URL
-   * @param {Object} options - 选项参数
-   * @param {boolean} [options.active=true] - 新标签页是否获得焦点
-   * @param {boolean} [options.insert=true] - 是否在当前标签页旁边插入新标签页
-   * @param {boolean} [options.setParent=true] - 新标签页是否将当前标签页设为父页面
-   * @param {string} [options.windowName="_blank"] - window.open的窗口名称
-   * @param {string} [options.windowFeatures=""] - window.open的窗口特性
-   * @returns {Object|Window|null} 打开的标签页对象
-   */
-  function openTab(url, options = {}) {
-    const defaultOptions = {
-      active: true,
-      insert: true,
-      setParent: true,
-      windowName: "_blank",
-      windowFeatures: "",
-    };
-    const finalOptions = { ...defaultOptions, ...options };
-    if (typeof GM_openInTab === "function") {
-      try {
-        return GM_openInTab(url, {
-          active: finalOptions.active,
-          insert: finalOptions.insert,
-          setParent: finalOptions.setParent,
-        });
-      } catch (error) {
-        return window.open(
-          url,
-          finalOptions.windowName,
-          finalOptions.windowFeatures
-        );
-      }
+  function openTab(url) {
+    if (typeof GM_openInTab !== "function") return;
+    try {
+      return GM_openInTab(url, { active: true, insert: true, setParent: true });
+    } catch (error) {
+      return window.open(url, "_blank", "");
     }
   }
   // ===== 通知组件（更新提醒 / 通用提示）：与助手 UI 同一套设计语言，亮/暗自适应，多条垂直堆叠 =====
@@ -914,8 +843,8 @@
     `);
     el.addEventListener("click", (e) => {
       const act = e.target.dataset && e.target.dataset.act;
-      if (act === "update") openTab(GM_info.script.downloadURL, { active: true });
-      else if (act === "notes") openTab("https://github.com/WTYJ/ucloud-Enhanced/releases", { active: true });
+      if (act === "update") openTab(GM_info.script.downloadURL);
+      else if (act === "notes") openTab("https://github.com/WTYJ/ucloud-Enhanced/releases");
       else if (act === "ignore") {
         try {
           sessionStorage.setItem(UPDATE_IGNORE_SESSION_KEY, String(newVersion));
@@ -992,6 +921,21 @@
       });
     };
     trySource(0);
+  }
+
+  function checkForUpdatesFromButton(button) {
+    if (button.disabled) return;
+    const label = button.querySelector("span");
+    const originalText = label?.textContent;
+    button.disabled = true;
+    button.classList.add("is-loading");
+    if (label) label.textContent = "检查中…";
+    checkForUpdates(true, () => {
+      if (!button.isConnected) return;
+      button.disabled = false;
+      button.classList.remove("is-loading");
+      if (label) label.textContent = originalText;
+    });
   }
 
   function loadui() {
@@ -1601,20 +1545,6 @@
           transform: translateX(17px);
       }
 
-      #yzHelper-settings .setting-item:has(input:disabled) {
-          opacity: 0.55;
-      }
-
-      #yzHelper-settings .setting-item:has(input:disabled) .setting-label:after {
-          content: " 🔒";
-          font-size: 12px;
-      }
-
-      #yzHelper-settings .setting-item:has(input:disabled) .setting-description {
-          border-left-color: var(--ue-border);
-          font-style: italic;
-      }
-
       /* 滚动条与面板配色一致 */
       #yzHelper-settings ::-webkit-scrollbar,
       #yzHelper-quick ::-webkit-scrollbar {
@@ -1746,15 +1676,7 @@
     ]);
 
     function saveSettingAndApply(category, key, value) {
-      const settingId = `${category}_${key}`;
-      settings[category][key] = value;
-      GM_setValue(settingId, value);
-      // 同步快捷面板与设置主面板的同名开关状态
-      document
-        .querySelectorAll(`input[id="${settingId}"], input[data-setting-id="${settingId}"]`)
-        .forEach((el) => {
-          if (el.checked !== value) el.checked = value;
-        });
+      const settingId = saveSetting(category, key, value);
       if (HOT_APPLY_KEYS.has(settingId)) {
         if (settingId === "system_darkMode") applyDarkMode();
         else if (settingId === "workbench_fullscreen") wbApplyTheme();
@@ -1804,24 +1726,25 @@
       ["system", "darkMode"],
     ];
 
+    function renderSettingSwitch(settingId, value, attribute = "id") {
+      return `<label class="switch">
+        <input type="checkbox" ${attribute}="${settingId}" ${value ? "checked" : ""}>
+        <span class="slider"></span>
+      </label>`;
+    }
+
     function buildQuickPanel() {
       const rows = QUICK_SWITCH_ITEMS.map(([category, key]) => {
-        const item = settingsConfig[category] && settingsConfig[category].items[key];
-        if (!item) return "";
+        const item = settingsConfig[category][key];
         const settingId = `${category}_${key}`;
         return `
           <div class="quick-item">
             <span class="setting-label">${item.label}</span>
-            <label class="switch">
-              <input type="checkbox" data-setting-id="${settingId}" ${
-          settings[category][key] ? "checked" : ""
-        }>
-              <span class="slider"></span>
-            </label>
+            ${renderSettingSwitch(settingId, settings[category][key], "data-setting-id")}
           </div>
         `;
       });
-      const isWbOpen = typeof wbState !== "undefined" && wbState.open;
+      const isWbOpen = wbState.open;
       const wbBoxHtml = settings.workbench.entry
         ? `<button class="quick-workbench" data-wb-open="${isWbOpen ? "close" : "todo"}">${
             isWbOpen ? "🧩 关闭工作台" : "🧩 打开工作台"
@@ -1887,20 +1810,8 @@
         toggleSettingsPanel();
         return;
       }
-      const updBtn = e.target.closest("#yzHelper-quick-update");
-      if (updBtn && !updBtn.disabled) {
-        const updLabel = updBtn.querySelector("span");
-        updBtn.disabled = true;
-        updBtn.classList.add("is-loading");
-        if (updLabel) updLabel.textContent = "检查中…";
-        checkForUpdates(true, () => {
-          if (updBtn.isConnected) {
-            updBtn.disabled = false;
-            updBtn.classList.remove("is-loading");
-            if (updLabel) updLabel.textContent = "检查更新";
-          }
-        });
-      }
+      const updateButton = e.target.closest("#yzHelper-quick-update");
+      if (updateButton) checkForUpdatesFromButton(updateButton);
     });
     // 点击快捷面板与悬浮球以外的区域时关闭快捷面板
     document.addEventListener(
@@ -1935,7 +1846,6 @@
       {
         id: "workbench",
         title: "工作台与导航",
-        note: "独立待办（含已提交未截止）、课程空间、作业批改透视与通知中心。",
         groups: [
           {
             title: "工作台体验",
@@ -1950,7 +1860,6 @@
       {
         id: "preview",
         title: "课件与预览",
-        note: "同时作用于工作台课程空间 / 作业详情与平台原网页的课件预览。",
         groups: [
           {
             title: "预览引擎",
@@ -1972,7 +1881,6 @@
       {
         id: "system",
         title: "外观与系统",
-        note: "全局深色模式、悬浮球入口、自动更新与基础体验增强。",
         groups: [
           {
             title: "外观与入口",
@@ -1994,7 +1902,6 @@
       {
         id: "pagemods",
         title: "原页面增强",
-        note: "以下开关仅作用于云邮平台原网页，不影响独立工作台。",
         groups: [
           {
             title: "原页个人主页与作业详情",
@@ -2016,21 +1923,16 @@
       },
     ];
 
-    function generateSettingItem(category, key, item) {
+    function generateSettingItem(category, key) {
+      const item = settingsConfig[category][key];
       const settingId = `${category}_${key}`;
-      const value = settings[category][key];
-      const disabledAttr = item.disabled ? "disabled" : "";
-      const checkedAttr = value ? "checked" : "";
       return `
         <div class="setting-item">
           <label class="setting-info" for="${settingId}">
             <span class="setting-label">${item.label}</span>
             <span class="setting-desc">${item.description}</span>
           </label>
-          <label class="switch">
-            <input type="checkbox" id="${settingId}" ${checkedAttr} ${disabledAttr}>
-            <span class="slider"></span>
-          </label>
+          ${renderSettingSwitch(settingId, settings[category][key])}
         </div>
       `;
     }
@@ -2039,13 +1941,8 @@
       const activeClass = isActive ? "active" : "";
       const groupsHtml = sec.groups
         .map((g) => {
-          const titleHtml = g.title ? `<div class="section-group-title">${g.title}</div>` : "";
-          const itemsHtml = g.items
-            .map(([cat, key]) => {
-              const item = settingsConfig[cat] && settingsConfig[cat].items[key];
-              return item ? generateSettingItem(cat, key, item) : "";
-            })
-            .join("");
+          const titleHtml = `<div class="section-group-title">${g.title}</div>`;
+          const itemsHtml = g.items.map(([category, key]) => generateSettingItem(category, key)).join("");
           return `<div class="section-group">${titleHtml}<div class="setting-group-card">${itemsHtml}</div></div>`;
         })
         .join("");
@@ -2191,18 +2088,7 @@
 
     // 关于页：立即检查更新
     const checkUpdateBtn = document.getElementById("yzHelper-check-update");
-    checkUpdateBtn.addEventListener("click", () => {
-      const labelEl = checkUpdateBtn.querySelector("span");
-      checkUpdateBtn.disabled = true;
-      checkUpdateBtn.classList.add("is-loading");
-      const originalText = labelEl ? labelEl.textContent : "立即检查更新";
-      if (labelEl) labelEl.textContent = "检查中…";
-      checkForUpdates(true, () => {
-        checkUpdateBtn.disabled = false;
-        checkUpdateBtn.classList.remove("is-loading");
-        if (labelEl) labelEl.textContent = originalText;
-      });
-    });
+    checkUpdateBtn.addEventListener("click", () => checkForUpdatesFromButton(checkUpdateBtn));
   }
 
   function getCookie(name) {
@@ -2312,7 +2198,6 @@
 
   // 文件下载相关函数（支持无 Content-Length 降级、可选取消回调与进度回调）
   async function downloadFile(url, filename, shouldCancel, onProgress) {
-    console.debug("Call download");
     const isCancelled = () =>
       typeof shouldCancel === "function" ? !!shouldCancel() : false;
     try {
@@ -2387,6 +2272,13 @@
   const courseWorksCache = new Map();
   const coursePendingWorksCache = new Map();
   const courseExamsCache = new Map();
+
+  function clearCourseActivityCaches(siteId) {
+    for (const cache of [courseWorksCache, coursePendingWorksCache, courseExamsCache]) {
+      if (siteId === undefined) cache.clear();
+      else cache.delete(siteId);
+    }
+  }
 
   function fetchCachedCourseItems(cache, siteId, load) {
     if (cache.has(siteId)) return cache.get(siteId);
@@ -2995,5 +2887,13 @@
 
   async function getPreviewURL(storageId) {
     return (await getResourcePreview(storageId)).url;
+  }
+
+  function openResourcePreview({ url, onlinePreview }, filename) {
+    if (settings.preview.autoDownload) downloadFile(url, filename).catch(() => {});
+    const viewer = settings.preview.autoSwitchOffice && OFFICE_EXT_RE.test(filename)
+      ? OFFICE_VIEWER_URL
+      : onlinePreview;
+    openTab(viewer !== null ? viewer + encodeURIComponent(url) : url);
   }
 

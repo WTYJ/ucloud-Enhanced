@@ -5,9 +5,6 @@
 // @description  独立工作台（待办/课程/通知/资源一站式管理），自动深色模式，Office 365 与浏览器原生 PDF 预览，作业所属课程直达，解除复制限制，课件下载增强，优化页面标题
 // @author       WTYJ (基于 uarix/ucloud-Evolved 二次开发)
 // @match        https://ucloud.bupt.edu.cn/*
-// @match        https://ucloud.bupt.edu.cn/uclass/course.html*
-// @match        https://ucloud.bupt.edu.cn/uclass/*
-// @match        https://ucloud.bupt.edu.cn/office/*
 // @icon         https://ucloud.bupt.edu.cn/favicon.ico
 // @connect      github.com
 // @connect      raw.githubusercontent.com
@@ -25,6 +22,7 @@
 // ==/UserScript==
 
 const OFFICE_EXT_RE = /\.(xlsx?|docx?|pptx?)$/i;
+const OFFICE_VIEWER_URL = "https://view.officeapps.live.com/op/view.aspx?src=";
 
 function escapeHtml(text) {
   return String(text == null ? "" : text).replace(/[&<>"']/g, (ch) => ({
@@ -63,9 +61,7 @@ function escapeHtml(text) {
           return;
         }
         if (window.stop) window.stop();
-        location.href =
-          "https://view.officeapps.live.com/op/view.aspx?src=" +
-          encodeURIComponent(viewURL.toString());
+        location.href = OFFICE_VIEWER_URL + encodeURIComponent(viewURL.toString());
         return;
       } else if (/\.pdf$/i.test(filename)) {
         if (!GM_getValue("preview_autoSwitchPdf", true)) {
@@ -99,171 +95,133 @@ function escapeHtml(text) {
   document.addEventListener("DOMContentLoaded", initializeExtension);
   const settingsConfig = {
     workbench: {
-      emoji: '🧩',
-      title: '工作台',
-      items: {
-        entry: {
-          type: 'checkbox',
-          label: '显示工作台入口',
-          description: '在悬浮球快捷面板显示「打开工作台」。',
-          defaultValue: true
-        },
-        autoOpen: {
-          type: 'checkbox',
-          quick: true,
-          label: '进入页面自动打开工作台',
-          description: '每次打开或刷新页面后自动弹出工作台。',
-          defaultValue: true
-        },
-        fullscreen: {
-          type: 'checkbox',
-          quick: true,
-          label: '工作台全屏',
-          description: '工作台以全屏铺满窗口的方式打开（关闭时为居中浮窗）。',
-          defaultValue: false
-        }
+      entry: {
+        label: '显示工作台入口',
+        description: '在悬浮球快捷面板显示「打开工作台」。',
+        defaultValue: true
+      },
+      autoOpen: {
+        label: '进入页面自动打开工作台',
+        description: '每次打开或刷新页面后自动弹出工作台。',
+        defaultValue: true
+      },
+      fullscreen: {
+        label: '工作台全屏',
+        description: '工作台以全屏铺满窗口的方式打开（关闭时为居中浮窗）。',
+        defaultValue: false
       }
     },
     home: {
-      emoji: '👤',
-      title: '个人主页',
-      items: {
-        useBiggerButton: {
-          type: 'checkbox',
-          label: '加大翻页按钮尺寸',
-          description: '增大个人主页翻页按钮的尺寸和点击区域，提升操作便捷性。',
-          defaultValue: true
-        },
-        useWheelPageTurner: {
-          type: 'checkbox',
-          label: '使用鼠标滚轮翻页',
-          description: '可以使用鼠标滚轮来翻动个人主页的"本学期课程"和"待办"。',
-          defaultValue: true
-        },
-        showTodoCourseName: {
-          type: 'checkbox',
-          label: '待办显示所属课程',
-          description: '在个人主页的待办条目上显示所属课程与教师，方便区分不同课程的作业。',
-          defaultValue: true
-        },
-      }
+      useBiggerButton: {
+        label: '加大翻页按钮尺寸',
+        description: '增大个人主页翻页按钮的尺寸和点击区域，提升操作便捷性。',
+        defaultValue: true
+      },
+      useWheelPageTurner: {
+        label: '使用鼠标滚轮翻页',
+        description: '可以使用鼠标滚轮来翻动个人主页的"本学期课程"和"待办"。',
+        defaultValue: true
+      },
+      showTodoCourseName: {
+        label: '待办显示所属课程',
+        description: '在个人主页的待办条目上显示所属课程与教师，方便区分不同课程的作业。',
+        defaultValue: true
+      },
     },
     preview: {
-      emoji: '🖼️',
-      title: '课件预览',
-      items: {
-        autoSwitchOffice: {
-          type: 'checkbox',
-          label: '使用 Office365 预览 Office 文件',
-          description: '使用微软 Office365 在线服务渲染预览 Office 文档，排版还原最好，但需要联网。',
-          defaultValue: false
-        },
-        autoSwitchPdf: {
-          type: 'checkbox',
-          label: '使用浏览器原生阅读器预览 PDF 文件',
-          description: '使用系统（浏览器）原生的阅读器预览PDF文档，提供更好的浏览体验。移动端及部分平板可能不支持。',
-          defaultValue: true
-        },
-        autoDownload: {
-          type: 'checkbox',
-          label: '预览课件时自动下载',
-          description: '当打开课件预览时，自动触发下载操作，方便存储课件到本地。',
-          defaultValue: false
-        },
-        autoClosePopup: {
-          type: 'checkbox',
-          label: '自动关闭预览时的学习弹窗',
-          description: '自动关闭预览时出现的"您已经在学习"及同类弹窗。',
-          defaultValue: true
-        },
-        hideTimer: {
-          type: 'checkbox',
-          label: '隐藏预览界面的倒计时',
-          description: '隐藏课件预览页面的倒计时显示。',
-          defaultValue: true
-        }
+      autoSwitchOffice: {
+        label: '使用 Office365 预览 Office 文件',
+        description: '使用微软 Office365 在线服务渲染预览 Office 文档，排版还原最好，但需要联网。',
+        defaultValue: false
+      },
+      autoSwitchPdf: {
+        label: '使用浏览器原生阅读器预览 PDF 文件',
+        description: '使用系统（浏览器）原生的阅读器预览PDF文档，提供更好的浏览体验。移动端及部分平板可能不支持。',
+        defaultValue: true
+      },
+      autoDownload: {
+        label: '预览课件时自动下载',
+        description: '当打开课件预览时，自动触发下载操作，方便存储课件到本地。',
+        defaultValue: false
+      },
+      autoClosePopup: {
+        label: '自动关闭预览时的学习弹窗',
+        description: '自动关闭预览时出现的"您已经在学习"及同类弹窗。',
+        defaultValue: true
+      },
+      hideTimer: {
+        label: '隐藏预览界面的倒计时',
+        description: '隐藏课件预览页面的倒计时显示。',
+        defaultValue: true
       }
     },
     course: {
-      emoji: '📚',
-      title: '课程资源',
-      items: {
-        addBatchDownload: {
-          type: 'checkbox',
-          label: '增加全部下载按钮',
-          description: '增加全部下载按钮，方便一键下载课程中的所有课件。',
-          defaultValue: false
-        },
-        showAllDownloadButoon: {
-          type: 'checkbox',
-          label: '下载按钮常驻显示',
-          description: '在资源页让下载按钮常驻显示，无需悬停才出现。',
-          defaultValue: true
-        }
+      addBatchDownload: {
+        label: '增加全部下载按钮',
+        description: '增加全部下载按钮，方便一键下载课程中的所有课件。',
+        defaultValue: false
+      },
+      showAllDownloadButoon: {
+        label: '下载按钮常驻显示',
+        description: '在资源页让下载按钮常驻显示，无需悬停才出现。',
+        defaultValue: true
       }
     },
     homework: {
-      emoji: '📝',
-      title: '作业详情',
-      items: {
-        showHomeworkSource: {
-          type: 'checkbox',
-          label: '显示作业所属课程',
-          description: '在作业详情页显示作业所属的课程名称，便于区分不同课程的作业；点击课程名可直接进入课程主页。',
-          defaultValue: true
-        }
+      showHomeworkSource: {
+        label: '显示作业所属课程',
+        description: '在作业详情页显示作业所属的课程名称，便于区分不同课程的作业；点击课程名可直接进入课程主页。',
+        defaultValue: true
       }
     },
     system: {
-      emoji: '⚙️',
-      title: '系统设置',
-      items: {
-        darkMode: {
-          type: 'checkbox',
-          quick: true,
-          label: '自动切换深色模式',
-          description: '跟随操作系统的深色外观自动切换（系统切换时即时生效）；关闭后始终使用浅色主题。',
-          defaultValue: true
-        },
-        betterTitle: {
-          type: 'checkbox',
-          label: '优化页面标题',
-          description: '优化浏览器标签页的标题显示，更直观地反映当前页面内容。',
-          defaultValue: true
-        },
-        unlockCopy: {
-          type: 'checkbox',
-          label: '解除复制限制',
-          description: '解除全局的复制限制，方便摘录内容进行学习笔记。',
-          defaultValue: true
-        },
-        autoUpdate: {
-          type: 'checkbox',
-          label: '自动检查更新',
-          description: '每次打开页面启动时自动检查一次新版本，发现更新时弹窗提醒（油猴的原生更新是静默的，弹窗能让你感知版本变化）。',
-          defaultValue: true
-        },
-        showConfigButton: {
-          type: 'checkbox',
-          label: '显示悬浮球',
-          description: '在页面显示可拖动的助手悬浮球（点击打开快捷面板）；关闭后仍可从油猴菜单打开设置。',
-          defaultValue: true
-        }
+      darkMode: {
+        label: '自动切换深色模式',
+        description: '跟随操作系统的深色外观自动切换（系统切换时即时生效）；关闭后始终使用浅色主题。',
+        defaultValue: true
+      },
+      betterTitle: {
+        label: '优化页面标题',
+        description: '优化浏览器标签页的标题显示，更直观地反映当前页面内容。',
+        defaultValue: true
+      },
+      unlockCopy: {
+        label: '解除复制限制',
+        description: '解除全局的复制限制，方便摘录内容进行学习笔记。',
+        defaultValue: true
+      },
+      autoUpdate: {
+        label: '自动检查更新',
+        description: '每次打开页面启动时自动检查一次新版本，发现更新时弹窗提醒（油猴的原生更新是静默的，弹窗能让你感知版本变化）。',
+        defaultValue: true
+      },
+      showConfigButton: {
+        label: '显示悬浮球',
+        description: '在页面显示可拖动的助手悬浮球（点击打开快捷面板）；关闭后仍可从油猴菜单打开设置。',
+        defaultValue: true
       }
     }
   };
 
-  // 从配置自动生成settings对象
   const settings = {};
-  Object.keys(settingsConfig).forEach(category => {
+  for (const [category, items] of Object.entries(settingsConfig)) {
     settings[category] = {};
-    const items = settingsConfig[category].items;
-    Object.keys(items).forEach(key => {
-      const item = items[key];
-      const settingId = `${category}_${key}`;
-      settings[category][key] = GM_getValue(settingId, item.defaultValue);
-    });
-  });
+    for (const [key, item] of Object.entries(items)) {
+      settings[category][key] = GM_getValue(`${category}_${key}`, item.defaultValue);
+    }
+  }
+
+  function saveSetting(category, key, value) {
+    const settingId = `${category}_${key}`;
+    settings[category][key] = value;
+    GM_setValue(settingId, value);
+    document
+      .querySelectorAll(`input[id="${settingId}"], input[data-setting-id="${settingId}"]`)
+      .forEach((input) => {
+        if (input.checked !== value) input.checked = value;
+      });
+    return settingId;
+  }
 
   // ===== 深色模式 v2：CSSOM 样式表自动重写（全站兜底）+ 手写现代色板精调（对齐工作台）=====
   // 彻底告别逐 DOM 元素 getComputedStyle 遍历与 pointerover 监听：
@@ -842,11 +800,7 @@ function escapeHtml(text) {
         "显示悬浮球：" +
         (settings.system.showConfigButton ? "已启用" : "已禁用"),
       () => {
-        settings.system.showConfigButton = !settings.system.showConfigButton;
-        GM_setValue(
-          "system_showConfigButton",
-          settings.system.showConfigButton
-        );
+        saveSetting("system", "showConfigButton", !settings.system.showConfigButton);
         location.reload();
       }
     );
@@ -856,48 +810,19 @@ function escapeHtml(text) {
         "自动深色模式：" +
         (settings.system.darkMode ? "已开启" : "已关闭"),
       () => {
-        settings.system.darkMode = !settings.system.darkMode;
-        GM_setValue("system_darkMode", settings.system.darkMode);
+        saveSetting("system", "darkMode", !settings.system.darkMode);
         location.reload();
       }
     );
 
     GM_registerMenuCommand("⚙️ 打开插件设置", toggleSettingsPanel);
   }
-  /**
-   * 通用标签页打开函数
-   * @param {string} url - 要打开的URL
-   * @param {Object} options - 选项参数
-   * @param {boolean} [options.active=true] - 新标签页是否获得焦点
-   * @param {boolean} [options.insert=true] - 是否在当前标签页旁边插入新标签页
-   * @param {boolean} [options.setParent=true] - 新标签页是否将当前标签页设为父页面
-   * @param {string} [options.windowName="_blank"] - window.open的窗口名称
-   * @param {string} [options.windowFeatures=""] - window.open的窗口特性
-   * @returns {Object|Window|null} 打开的标签页对象
-   */
-  function openTab(url, options = {}) {
-    const defaultOptions = {
-      active: true,
-      insert: true,
-      setParent: true,
-      windowName: "_blank",
-      windowFeatures: "",
-    };
-    const finalOptions = { ...defaultOptions, ...options };
-    if (typeof GM_openInTab === "function") {
-      try {
-        return GM_openInTab(url, {
-          active: finalOptions.active,
-          insert: finalOptions.insert,
-          setParent: finalOptions.setParent,
-        });
-      } catch (error) {
-        return window.open(
-          url,
-          finalOptions.windowName,
-          finalOptions.windowFeatures
-        );
-      }
+  function openTab(url) {
+    if (typeof GM_openInTab !== "function") return;
+    try {
+      return GM_openInTab(url, { active: true, insert: true, setParent: true });
+    } catch (error) {
+      return window.open(url, "_blank", "");
     }
   }
   // ===== 通知组件（更新提醒 / 通用提示）：与助手 UI 同一套设计语言，亮/暗自适应，多条垂直堆叠 =====
@@ -1011,8 +936,8 @@ function escapeHtml(text) {
     `);
     el.addEventListener("click", (e) => {
       const act = e.target.dataset && e.target.dataset.act;
-      if (act === "update") openTab(GM_info.script.downloadURL, { active: true });
-      else if (act === "notes") openTab("https://github.com/WTYJ/ucloud-Enhanced/releases", { active: true });
+      if (act === "update") openTab(GM_info.script.downloadURL);
+      else if (act === "notes") openTab("https://github.com/WTYJ/ucloud-Enhanced/releases");
       else if (act === "ignore") {
         try {
           sessionStorage.setItem(UPDATE_IGNORE_SESSION_KEY, String(newVersion));
@@ -1089,6 +1014,21 @@ function escapeHtml(text) {
       });
     };
     trySource(0);
+  }
+
+  function checkForUpdatesFromButton(button) {
+    if (button.disabled) return;
+    const label = button.querySelector("span");
+    const originalText = label?.textContent;
+    button.disabled = true;
+    button.classList.add("is-loading");
+    if (label) label.textContent = "检查中…";
+    checkForUpdates(true, () => {
+      if (!button.isConnected) return;
+      button.disabled = false;
+      button.classList.remove("is-loading");
+      if (label) label.textContent = originalText;
+    });
   }
 
   function loadui() {
@@ -1698,20 +1638,6 @@ function escapeHtml(text) {
           transform: translateX(17px);
       }
 
-      #yzHelper-settings .setting-item:has(input:disabled) {
-          opacity: 0.55;
-      }
-
-      #yzHelper-settings .setting-item:has(input:disabled) .setting-label:after {
-          content: " 🔒";
-          font-size: 12px;
-      }
-
-      #yzHelper-settings .setting-item:has(input:disabled) .setting-description {
-          border-left-color: var(--ue-border);
-          font-style: italic;
-      }
-
       /* 滚动条与面板配色一致 */
       #yzHelper-settings ::-webkit-scrollbar,
       #yzHelper-quick ::-webkit-scrollbar {
@@ -1843,15 +1769,7 @@ function escapeHtml(text) {
     ]);
 
     function saveSettingAndApply(category, key, value) {
-      const settingId = `${category}_${key}`;
-      settings[category][key] = value;
-      GM_setValue(settingId, value);
-      // 同步快捷面板与设置主面板的同名开关状态
-      document
-        .querySelectorAll(`input[id="${settingId}"], input[data-setting-id="${settingId}"]`)
-        .forEach((el) => {
-          if (el.checked !== value) el.checked = value;
-        });
+      const settingId = saveSetting(category, key, value);
       if (HOT_APPLY_KEYS.has(settingId)) {
         if (settingId === "system_darkMode") applyDarkMode();
         else if (settingId === "workbench_fullscreen") wbApplyTheme();
@@ -1901,24 +1819,25 @@ function escapeHtml(text) {
       ["system", "darkMode"],
     ];
 
+    function renderSettingSwitch(settingId, value, attribute = "id") {
+      return `<label class="switch">
+        <input type="checkbox" ${attribute}="${settingId}" ${value ? "checked" : ""}>
+        <span class="slider"></span>
+      </label>`;
+    }
+
     function buildQuickPanel() {
       const rows = QUICK_SWITCH_ITEMS.map(([category, key]) => {
-        const item = settingsConfig[category] && settingsConfig[category].items[key];
-        if (!item) return "";
+        const item = settingsConfig[category][key];
         const settingId = `${category}_${key}`;
         return `
           <div class="quick-item">
             <span class="setting-label">${item.label}</span>
-            <label class="switch">
-              <input type="checkbox" data-setting-id="${settingId}" ${
-          settings[category][key] ? "checked" : ""
-        }>
-              <span class="slider"></span>
-            </label>
+            ${renderSettingSwitch(settingId, settings[category][key], "data-setting-id")}
           </div>
         `;
       });
-      const isWbOpen = typeof wbState !== "undefined" && wbState.open;
+      const isWbOpen = wbState.open;
       const wbBoxHtml = settings.workbench.entry
         ? `<button class="quick-workbench" data-wb-open="${isWbOpen ? "close" : "todo"}">${
             isWbOpen ? "🧩 关闭工作台" : "🧩 打开工作台"
@@ -1984,20 +1903,8 @@ function escapeHtml(text) {
         toggleSettingsPanel();
         return;
       }
-      const updBtn = e.target.closest("#yzHelper-quick-update");
-      if (updBtn && !updBtn.disabled) {
-        const updLabel = updBtn.querySelector("span");
-        updBtn.disabled = true;
-        updBtn.classList.add("is-loading");
-        if (updLabel) updLabel.textContent = "检查中…";
-        checkForUpdates(true, () => {
-          if (updBtn.isConnected) {
-            updBtn.disabled = false;
-            updBtn.classList.remove("is-loading");
-            if (updLabel) updLabel.textContent = "检查更新";
-          }
-        });
-      }
+      const updateButton = e.target.closest("#yzHelper-quick-update");
+      if (updateButton) checkForUpdatesFromButton(updateButton);
     });
     // 点击快捷面板与悬浮球以外的区域时关闭快捷面板
     document.addEventListener(
@@ -2032,7 +1939,6 @@ function escapeHtml(text) {
       {
         id: "workbench",
         title: "工作台与导航",
-        note: "独立待办（含已提交未截止）、课程空间、作业批改透视与通知中心。",
         groups: [
           {
             title: "工作台体验",
@@ -2047,7 +1953,6 @@ function escapeHtml(text) {
       {
         id: "preview",
         title: "课件与预览",
-        note: "同时作用于工作台课程空间 / 作业详情与平台原网页的课件预览。",
         groups: [
           {
             title: "预览引擎",
@@ -2069,7 +1974,6 @@ function escapeHtml(text) {
       {
         id: "system",
         title: "外观与系统",
-        note: "全局深色模式、悬浮球入口、自动更新与基础体验增强。",
         groups: [
           {
             title: "外观与入口",
@@ -2091,7 +1995,6 @@ function escapeHtml(text) {
       {
         id: "pagemods",
         title: "原页面增强",
-        note: "以下开关仅作用于云邮平台原网页，不影响独立工作台。",
         groups: [
           {
             title: "原页个人主页与作业详情",
@@ -2113,21 +2016,16 @@ function escapeHtml(text) {
       },
     ];
 
-    function generateSettingItem(category, key, item) {
+    function generateSettingItem(category, key) {
+      const item = settingsConfig[category][key];
       const settingId = `${category}_${key}`;
-      const value = settings[category][key];
-      const disabledAttr = item.disabled ? "disabled" : "";
-      const checkedAttr = value ? "checked" : "";
       return `
         <div class="setting-item">
           <label class="setting-info" for="${settingId}">
             <span class="setting-label">${item.label}</span>
             <span class="setting-desc">${item.description}</span>
           </label>
-          <label class="switch">
-            <input type="checkbox" id="${settingId}" ${checkedAttr} ${disabledAttr}>
-            <span class="slider"></span>
-          </label>
+          ${renderSettingSwitch(settingId, settings[category][key])}
         </div>
       `;
     }
@@ -2136,13 +2034,8 @@ function escapeHtml(text) {
       const activeClass = isActive ? "active" : "";
       const groupsHtml = sec.groups
         .map((g) => {
-          const titleHtml = g.title ? `<div class="section-group-title">${g.title}</div>` : "";
-          const itemsHtml = g.items
-            .map(([cat, key]) => {
-              const item = settingsConfig[cat] && settingsConfig[cat].items[key];
-              return item ? generateSettingItem(cat, key, item) : "";
-            })
-            .join("");
+          const titleHtml = `<div class="section-group-title">${g.title}</div>`;
+          const itemsHtml = g.items.map(([category, key]) => generateSettingItem(category, key)).join("");
           return `<div class="section-group">${titleHtml}<div class="setting-group-card">${itemsHtml}</div></div>`;
         })
         .join("");
@@ -2288,18 +2181,7 @@ function escapeHtml(text) {
 
     // 关于页：立即检查更新
     const checkUpdateBtn = document.getElementById("yzHelper-check-update");
-    checkUpdateBtn.addEventListener("click", () => {
-      const labelEl = checkUpdateBtn.querySelector("span");
-      checkUpdateBtn.disabled = true;
-      checkUpdateBtn.classList.add("is-loading");
-      const originalText = labelEl ? labelEl.textContent : "立即检查更新";
-      if (labelEl) labelEl.textContent = "检查中…";
-      checkForUpdates(true, () => {
-        checkUpdateBtn.disabled = false;
-        checkUpdateBtn.classList.remove("is-loading");
-        if (labelEl) labelEl.textContent = originalText;
-      });
-    });
+    checkUpdateBtn.addEventListener("click", () => checkForUpdatesFromButton(checkUpdateBtn));
   }
 
   function getCookie(name) {
@@ -2409,7 +2291,6 @@ function escapeHtml(text) {
 
   // 文件下载相关函数（支持无 Content-Length 降级、可选取消回调与进度回调）
   async function downloadFile(url, filename, shouldCancel, onProgress) {
-    console.debug("Call download");
     const isCancelled = () =>
       typeof shouldCancel === "function" ? !!shouldCancel() : false;
     try {
@@ -2484,6 +2365,13 @@ function escapeHtml(text) {
   const courseWorksCache = new Map();
   const coursePendingWorksCache = new Map();
   const courseExamsCache = new Map();
+
+  function clearCourseActivityCaches(siteId) {
+    for (const cache of [courseWorksCache, coursePendingWorksCache, courseExamsCache]) {
+      if (siteId === undefined) cache.clear();
+      else cache.delete(siteId);
+    }
+  }
 
   function fetchCachedCourseItems(cache, siteId, load) {
     if (cache.has(siteId)) return cache.get(siteId);
@@ -3094,6 +2982,14 @@ function escapeHtml(text) {
     return (await getResourcePreview(storageId)).url;
   }
 
+  function openResourcePreview({ url, onlinePreview }, filename) {
+    if (settings.preview.autoDownload) downloadFile(url, filename).catch(() => {});
+    const viewer = settings.preview.autoSwitchOffice && OFFICE_EXT_RE.test(filename)
+      ? OFFICE_VIEWER_URL
+      : onlinePreview;
+    openTab(viewer !== null ? viewer + encodeURIComponent(url) : url);
+  }
+
   // ========== [MODULE: 20-workbench.js] 独立工作台（Shadow DOM：待办 / 课程 / 通知 / 二级视图） ==========
 
   // ===== 工作台：Shadow DOM 独立界面（待办 / 课程 / 通知）=====
@@ -3110,7 +3006,6 @@ function escapeHtml(text) {
     courseLoaded: false,
     noticeLoaded: false,
     scrollPositions: Object.create(null),
-    themeObserver: null,
     prevOverflow: "",
   };
   let wbTodoCards = [];
@@ -4384,14 +4279,7 @@ function escapeHtml(text) {
     wbRoot.querySelector(".wb-mask").addEventListener("click", wbClose);
     wbRoot.querySelector(".wb-close").addEventListener("click", wbClose);
     wbRoot.querySelector(".wb-fullscreen").addEventListener("click", () => {
-      const next = !settings.workbench.fullscreen;
-      settings.workbench.fullscreen = next;
-      GM_setValue("workbench_fullscreen", next);
-      document
-        .querySelectorAll('input[id="workbench_fullscreen"], input[data-setting-id="workbench_fullscreen"]')
-        .forEach((el) => {
-          el.checked = next;
-        });
+      saveSetting("workbench", "fullscreen", !settings.workbench.fullscreen);
       wbApplyTheme();
     });
     const refreshBtn = wbRoot.querySelector(".wb-refresh");
@@ -4409,11 +4297,7 @@ function escapeHtml(text) {
       }
       if (wbState.tab === "courseView" && wbState.courseView) {
         const sid = wbState.courseView.course && wbState.courseView.course.id;
-        if (sid) {
-          courseWorksCache.delete(sid);
-          coursePendingWorksCache.delete(sid);
-          courseExamsCache.delete(sid);
-        }
+        if (sid) clearCourseActivityCaches(sid);
         wbOpenCourseView(wbState.courseView.course, wbState.courseView.subTab);
         return;
       }
@@ -4424,9 +4308,7 @@ function escapeHtml(text) {
         wbState.noticeLoaded = false;
       } else {
         wbState.todoLoaded = false;
-        courseWorksCache.clear();
-        coursePendingWorksCache.clear();
-        courseExamsCache.clear();
+        clearCourseActivityCaches();
       }
       wbSwitchTab(wbState.tab);
     });
@@ -4435,7 +4317,6 @@ function escapeHtml(text) {
     });
     const obs = new MutationObserver(wbApplyTheme);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    wbState.themeObserver = obs;
   }
 
   function wbUpdateTabs() {
@@ -4665,6 +4546,38 @@ function escapeHtml(text) {
     return key;
   }
 
+  function wbCreateTodoCard(title) {
+    const card = document.createElement("div");
+    card.className = "wb-card";
+    card.innerHTML =
+      '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
+      '<div class="wb-course"></div><div class="wb-meta"></div>';
+    card.querySelector(".wb-card-title").textContent = title || "未命名作业";
+    return card;
+  }
+
+  function wbRenderTodoCourse(card, course, fallback = "未知课程") {
+    const courseEl = card.querySelector(".wb-course");
+    courseEl.textContent = course?.name || fallback;
+    if (course?.teachers) {
+      const teacher = document.createElement("span");
+      teacher.className = "wb-course-teacher";
+      teacher.textContent = " · " + wbFormatTeachers(course.teachers);
+      courseEl.appendChild(teacher);
+    }
+  }
+
+  function wbBindSubtabs(bar, panes, onSelect) {
+    const buttons = bar.querySelectorAll(".wb-subtab");
+    const select = (tab) => {
+      onSelect(tab);
+      buttons.forEach((button) => button.classList.toggle("active", button.dataset.sub === tab));
+      for (const [name, pane] of Object.entries(panes)) pane.hidden = name !== tab;
+    };
+    buttons.forEach((button) => button.addEventListener("click", () => select(button.dataset.sub)));
+    return select;
+  }
+
   function wbAttachCourseFilter(filterBar, cardsList, totalCount, courseCounts) {
     if (!filterBar.isConnected) return;
     if (courseCounts.size <= 1) {
@@ -4749,19 +4662,10 @@ function escapeHtml(text) {
       inner.appendChild(subPending);
       inner.appendChild(subSubmitted);
 
-      const switchSub = (sub) => {
-        const target = sub === "submitted" ? "submitted" : "pending";
-        wbState.todoSubTab = target;
-        subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-          b.classList.toggle("active", b.dataset.sub === target);
-        });
-        subPending.hidden = target !== "pending";
-        subSubmitted.hidden = target !== "submitted";
-      };
-      subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-        b.addEventListener("click", () => switchSub(b.dataset.sub));
+      const switchSub = wbBindSubtabs(subBar, { pending: subPending, submitted: subSubmitted }, (sub) => {
+        wbState.todoSubTab = sub;
       });
-      switchSub(wbState.todoSubTab);
+      switchSub(wbState.todoSubTab === "submitted" ? "submitted" : "pending");
 
       wbTodoCards = [];
       wbSubmittedCards = [];
@@ -4853,26 +4757,10 @@ function escapeHtml(text) {
           if (changed) syncPendingViews();
         };
 
-        const renderCourse = (card, info, fallback) => {
-          const courseEl = card.querySelector(".wb-course");
-          courseEl.textContent = info?.name || fallback;
-          if (info?.teachers) {
-            const tSpan = document.createElement("span");
-            tSpan.className = "wb-course-teacher";
-            tSpan.textContent = " · " + wbFormatTeachers(info.teachers);
-            courseEl.appendChild(tSpan);
-          }
-        };
-
         tasks.forEach((task) => {
-          const card = document.createElement("div");
-          card.className = "wb-card";
-          card.innerHTML =
-            '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
-            '<div class="wb-course"></div><div class="wb-meta"></div>';
-          card.querySelector(".wb-card-title").textContent = task.activityName || task.assignmentTitle || "未命名作业";
+          const card = wbCreateTodoCard(task.activityName || task.assignmentTitle);
           const directCourse = getActivityCourse(task);
-          renderCourse(card, directCourse, "课程加载中…");
+          wbRenderTodoCourse(card, directCourse, "课程加载中…");
           wbRenderTodoMeta(card, task, null);
           card.addEventListener("click", () => {
             const t = Number(task.type);
@@ -4903,7 +4791,7 @@ function escapeHtml(text) {
             taskCourses = infos;
             coursesResolved = true;
             wbTodoCards.forEach(({ card, task }) => {
-              if (card.isConnected) renderCourse(card, infos.get(task), "未知课程");
+              if (card.isConnected) wbRenderTodoCourse(card, infos.get(task));
             });
             syncPendingViews();
           })
@@ -4939,25 +4827,10 @@ function escapeHtml(text) {
           const courseCounts = new Map();
           const nowMs = Date.now();
           items.forEach(({ work, course, endDate, endStr }) => {
-            const card = document.createElement("div");
-            card.className = "wb-card";
+            const card = wbCreateTodoCard(work.assignmentTitle || work.activityName);
             card.dataset.urgency = "later";
-            const courseName = (course && course.name) || "未知课程";
             card.dataset.course = wbCountCourse(courseCounts, course);
-
-            card.innerHTML =
-              '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
-              '<div class="wb-course"></div><div class="wb-meta"></div>';
-            card.querySelector(".wb-card-title").textContent =
-              work.assignmentTitle || work.activityName || "未命名作业";
-            const courseEl = card.querySelector(".wb-course");
-            courseEl.appendChild(document.createTextNode(courseName));
-            if (course && course.teachers) {
-              const tSpan = document.createElement("span");
-              tSpan.className = "wb-course-teacher";
-              tSpan.textContent = " · " + wbFormatTeachers(course.teachers);
-              courseEl.appendChild(tSpan);
-            }
+            wbRenderTodoCourse(card, course);
 
             const tags = card.querySelector(".wb-card-tags");
             const meta = card.querySelector(".wb-meta");
@@ -5385,24 +5258,8 @@ function escapeHtml(text) {
   }
 
   async function wbPreviewAttachment(res) {
-    const { url, onlinePreview } = await getResourcePreview(res.resourceId);
-    const filename = res.resourceName || "附件";
-    if (settings.preview.autoDownload) {
-      downloadFile(url, filename).catch(() => {});
-    }
-    if (OFFICE_EXT_RE.test(filename) && settings.preview.autoSwitchOffice) {
-      openTab(
-        "https://view.officeapps.live.com/op/view.aspx?src=" + encodeURIComponent(url),
-        { active: true, insert: true }
-      );
-    } else if (onlinePreview !== null) {
-      openTab(onlinePreview + encodeURIComponent(url), {
-        active: true,
-        insert: true,
-      });
-    } else {
-      openTab(url, { active: true, insert: true });
-    }
+    const preview = await getResourcePreview(res.resourceId);
+    openResourcePreview(preview, res.resourceName || "附件");
   }
 
   function wbPickFileTypeBadge(filename) {
@@ -5492,6 +5349,25 @@ function escapeHtml(text) {
     return row;
   }
 
+  function wbCreateDetailPane(pane, backLabel, returnTab, openLabel, openPage) {
+    pane.innerHTML = "";
+    const inner = document.createElement("div");
+    inner.className = "wb-inner";
+    const bar = document.createElement("div");
+    bar.className = "wb-detail-bar";
+    bar.innerHTML =
+      `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +
+      `<button class="wb-primary-btn"><span>${openLabel}</span>${WB_ICONS.external}</button>`;
+    bar.querySelector(".wb-back-btn").addEventListener("click", () => wbSwitchTab(returnTab));
+    bar.querySelector(".wb-primary-btn").addEventListener("click", () => {
+      wbClose();
+      openPage();
+    });
+    inner.appendChild(bar);
+    pane.appendChild(inner);
+    return inner;
+  }
+
   async function wbOpenAssignmentDetail(task, courseInfo, returnTab = "todo") {
     if (!wbRoot || !task) return;
     wbSaveCurrentScroll();
@@ -5507,6 +5383,7 @@ function escapeHtml(text) {
     pane.innerHTML = wbSkeletonHtml("todo");
 
     const nativeUrl = buildTaskUrl(task, Number(task.type) === 5 ? "fourth" : "second");
+    const openNative = () => openTaskUrl(nativeUrl);
     try {
       const [json, submitJson] = await Promise.all([
         getDetail(id),
@@ -5519,23 +5396,7 @@ function escapeHtml(text) {
       const workStatus = wbPickWorkStatus(effectiveWork);
       const isSubmittedOrGraded = !!(workStatus && !wbIsWorkPending(effectiveWork));
 
-      pane.innerHTML = "";
-      const inner = document.createElement("div");
-      inner.className = "wb-inner";
-      pane.appendChild(inner);
-
-      // 顶部操作条
-      const bar = document.createElement("div");
-      bar.className = "wb-detail-bar";
-      bar.innerHTML =
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +
-        `<button class="wb-primary-btn"><span>去原页提交 / 查看</span>${WB_ICONS.external}</button>`;
-      bar.querySelector(".wb-back-btn").addEventListener("click", () => wbSwitchTab(returnTab));
-      bar.querySelector(".wb-primary-btn").addEventListener("click", () => {
-        wbClose();
-        openTaskUrl(nativeUrl);
-      });
-      inner.appendChild(bar);
+      const inner = wbCreateDetailPane(pane, backLabel, returnTab, "去原页提交 / 查看", openNative);
 
       // 头部概览卡片
       const hero = document.createElement("div");
@@ -5773,16 +5634,8 @@ function escapeHtml(text) {
       }
     } catch (e) {
       if (wbState.tab !== "detail" || wbState.detail !== view) return;
-      pane.innerHTML =
-        `<div class="wb-inner"><div class="wb-detail-bar">` +
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +
-        `<button class="wb-primary-btn"><span>打开原页面</span>${WB_ICONS.external}</button>` +
-        `</div>${wbEmptyHtml("加载作业详情失败，请重试或直接打开原页面")}</div>`;
-      pane.querySelector(".wb-back-btn")?.addEventListener("click", () => wbSwitchTab(returnTab));
-      pane.querySelector(".wb-primary-btn")?.addEventListener("click", () => {
-        wbClose();
-        openTaskUrl(nativeUrl);
-      });
+      const inner = wbCreateDetailPane(pane, backLabel, returnTab, "打开原页面", openNative);
+      inner.insertAdjacentHTML("beforeend", wbEmptyHtml("加载作业详情失败，请重试或直接打开原页面"));
     }
   }
 
@@ -5865,6 +5718,7 @@ function escapeHtml(text) {
     pane.innerHTML = wbSkeletonHtml("todo");
 
     const siteId = course.id;
+    const openNative = () => openCoursePage(course);
     try {
       const [tree, worksRecords, exams] = await Promise.all([
         getSiteResourceTree(siteId).catch(() => []),
@@ -5885,23 +5739,7 @@ function escapeHtml(text) {
       });
       const examList = Array.isArray(exams) ? exams : [];
 
-      pane.innerHTML = "";
-      const inner = document.createElement("div");
-      inner.className = "wb-inner";
-      pane.appendChild(inner);
-
-      // 顶部操作条
-      const bar = document.createElement("div");
-      bar.className = "wb-detail-bar";
-      bar.innerHTML =
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>返回课程</span></button>` +
-        `<button class="wb-primary-btn"><span>打开原课程主页</span>${WB_ICONS.external}</button>`;
-      bar.querySelector(".wb-back-btn").addEventListener("click", () => wbSwitchTab("course"));
-      bar.querySelector(".wb-primary-btn").addEventListener("click", () => {
-        wbClose();
-        openCoursePage(course);
-      });
-      inner.appendChild(bar);
+      const inner = wbCreateDetailPane(pane, "返回课程", "course", "打开原课程主页", openNative);
 
       // 课程概览头部卡片
       const titleText = course.name || "未命名课程";
@@ -5940,17 +5778,8 @@ function escapeHtml(text) {
       inner.appendChild(subWork);
       inner.appendChild(subExam);
 
-      const switchSub = (sub) => {
+      const switchSub = wbBindSubtabs(subBar, { resource: subRes, work: subWork, exam: subExam }, (sub) => {
         view.subTab = sub;
-        subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-          b.classList.toggle("active", b.dataset.sub === sub);
-        });
-        subRes.hidden = sub !== "resource";
-        subWork.hidden = sub !== "work";
-        subExam.hidden = sub !== "exam";
-      };
-      subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-        b.addEventListener("click", () => switchSub(b.dataset.sub));
       });
 
       // 子页签 1：课件资源
@@ -6177,16 +6006,8 @@ function escapeHtml(text) {
       switchSub(initialSubTab);
     } catch (e) {
       if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
-      pane.innerHTML =
-        `<div class="wb-inner"><div class="wb-detail-bar">` +
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>返回课程</span></button>` +
-        `<button class="wb-primary-btn"><span>打开原课程主页</span>${WB_ICONS.external}</button>` +
-        `</div>${wbEmptyHtml("加载课程空间失败，请重试或直接打开原课程主页")}</div>`;
-      pane.querySelector(".wb-back-btn")?.addEventListener("click", () => wbSwitchTab("course"));
-      pane.querySelector(".wb-primary-btn")?.addEventListener("click", () => {
-        wbClose();
-        openCoursePage(course);
-      });
+      const inner = wbCreateDetailPane(pane, "返回课程", "course", "打开原课程主页", openNative);
+      inner.insertAdjacentHTML("beforeend", wbEmptyHtml("加载课程空间失败，请重试或直接打开原课程主页"));
     }
   }
 
@@ -6213,9 +6034,7 @@ function escapeHtml(text) {
           quickEl.classList.remove("visible");
           return;
         }
-      }
-      if (!wbState.open) return;
-      if (e.key === "Escape") {
+        if (!wbState.open) return;
         if (wbState.tab === "detail" && wbState.detail) {
           wbSwitchTab(wbState.detail.returnTab || "todo");
         } else if (wbState.tab === "courseView") {
@@ -6225,7 +6044,7 @@ function escapeHtml(text) {
         }
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!wbState.open || e.ctrlKey || e.metaKey || e.altKey) return;
       const activeTarget = (typeof e.composedPath === "function" && e.composedPath()[0]) || e.target;
       const tag = activeTarget && activeTarget.tagName ? activeTarget.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || (activeTarget && activeTarget.isContentEditable)) {
@@ -6337,12 +6156,6 @@ function escapeHtml(text) {
       const label = info.teachers ? info.name + "(" + info.teachers + ")" : info.name;
       if (el.textContent !== label) el.textContent = label;
     });
-  }
-
-  // 更新待办显示：保持平台原结构，按需注入所属课程名
-  async function updateAssignmentDisplay(list) {
-    if (!list || list.length === 0) return;
-    if (settings.home.showTodoCourseName) return injectTodoCourseNames(list);
   }
 
   // XPath选择器
@@ -6803,11 +6616,7 @@ function escapeHtml(text) {
     }
 
     // 作业详情页面
-    if (
-      location.href.startsWith(
-        "https://ucloud.bupt.edu.cn/uclass/course.html#/student/assignmentDetails_fullpage"
-      )
-    ) {
+    if (isAssignmentDetail) {
       const assignmentUrl = location.href;
       const qIdx = assignmentUrl.indexOf("?");
       const q = new URLSearchParams(qIdx >= 0 ? assignmentUrl.slice(qIdx + 1) : "");
@@ -6866,28 +6675,7 @@ function escapeHtml(text) {
             const i = document.createElement("i");
             i.title = "预览";
             i.classList.add("by-icon-eye-grey");
-            i.addEventListener("click", () => {
-              const { url, onlinePreview } = preview;
-              const filename = filenames[index];
-              if (settings.preview.autoDownload) {
-                downloadFile(url, filename).catch(() => {});
-                console.debug("Autodownload");
-              }
-              if (OFFICE_EXT_RE.test(filename) && settings.preview.autoSwitchOffice) {
-                openTab(
-                  "https://view.officeapps.live.com/op/view.aspx?src=" +
-                    encodeURIComponent(url),
-                  { active: true, insert: true }
-                );
-              } else if (onlinePreview !== null) {
-                openTab(onlinePreview + encodeURIComponent(url), {
-                  active: true,
-                  insert: true,
-                });
-              } else {
-                openTab(url, { active: true, insert: true });
-              }
-            });
+            i.addEventListener("click", () => openResourcePreview(preview, filenames[index]));
 
             // 添加下载按钮
             const i2 = document.createElement("i");
@@ -6915,14 +6703,7 @@ function escapeHtml(text) {
     }
 
     // 主页面
-    else if (
-      location.href.startsWith(
-        "https://ucloud.bupt.edu.cn/uclass/#/student/homePage"
-      ) ||
-      location.href.startsWith(
-        "https://ucloud.bupt.edu.cn/uclass/index.html#/student/homePage"
-      )
-    ) {
+    else if (isStudentHome) {
       if (settings.system.betterTitle) {
         const pageTitle = "个人主页 - 教学云空间";
         document.title = pageTitle;
@@ -6972,7 +6753,7 @@ function escapeHtml(text) {
               if (pageChanged || hasUnprocessed) {
                 todoInjecting = true;
                 try {
-                  await updateAssignmentDisplay(list);
+                  await injectTodoCourseNames(list);
                 } finally {
                   todoInjecting = false;
                 }
@@ -6995,7 +6776,7 @@ function escapeHtml(text) {
 
           // 更新作业显示
           todoInjecting = true;
-          updateAssignmentDisplay(list).finally(() => {
+          injectTodoCourseNames(list).finally(() => {
             todoInjecting = false;
           });
         }
@@ -7113,7 +6894,6 @@ function escapeHtml(text) {
                   try {
                     const url = await getPreviewURL(resources[index].id);
                     await downloadFile(url, resources[index].name);
-                    console.debug("Autodownload");
                   } catch (err) {
                     console.warn("[ucloud-Enhanced] 自动下载失败:", err);
                   }

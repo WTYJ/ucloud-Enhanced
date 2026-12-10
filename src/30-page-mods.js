@@ -66,12 +66,6 @@
     });
   }
 
-  // 更新待办显示：保持平台原结构，按需注入所属课程名
-  async function updateAssignmentDisplay(list) {
-    if (!list || list.length === 0) return;
-    if (settings.home.showTodoCourseName) return injectTodoCourseNames(list);
-  }
-
   // XPath选择器
   function $x(xpath, context = document) {
     const iterator = document.evaluate(
@@ -530,11 +524,7 @@
     }
 
     // 作业详情页面
-    if (
-      location.href.startsWith(
-        "https://ucloud.bupt.edu.cn/uclass/course.html#/student/assignmentDetails_fullpage"
-      )
-    ) {
+    if (isAssignmentDetail) {
       const assignmentUrl = location.href;
       const qIdx = assignmentUrl.indexOf("?");
       const q = new URLSearchParams(qIdx >= 0 ? assignmentUrl.slice(qIdx + 1) : "");
@@ -593,28 +583,7 @@
             const i = document.createElement("i");
             i.title = "预览";
             i.classList.add("by-icon-eye-grey");
-            i.addEventListener("click", () => {
-              const { url, onlinePreview } = preview;
-              const filename = filenames[index];
-              if (settings.preview.autoDownload) {
-                downloadFile(url, filename).catch(() => {});
-                console.debug("Autodownload");
-              }
-              if (OFFICE_EXT_RE.test(filename) && settings.preview.autoSwitchOffice) {
-                openTab(
-                  "https://view.officeapps.live.com/op/view.aspx?src=" +
-                    encodeURIComponent(url),
-                  { active: true, insert: true }
-                );
-              } else if (onlinePreview !== null) {
-                openTab(onlinePreview + encodeURIComponent(url), {
-                  active: true,
-                  insert: true,
-                });
-              } else {
-                openTab(url, { active: true, insert: true });
-              }
-            });
+            i.addEventListener("click", () => openResourcePreview(preview, filenames[index]));
 
             // 添加下载按钮
             const i2 = document.createElement("i");
@@ -642,14 +611,7 @@
     }
 
     // 主页面
-    else if (
-      location.href.startsWith(
-        "https://ucloud.bupt.edu.cn/uclass/#/student/homePage"
-      ) ||
-      location.href.startsWith(
-        "https://ucloud.bupt.edu.cn/uclass/index.html#/student/homePage"
-      )
-    ) {
+    else if (isStudentHome) {
       if (settings.system.betterTitle) {
         const pageTitle = "个人主页 - 教学云空间";
         document.title = pageTitle;
@@ -699,7 +661,7 @@
               if (pageChanged || hasUnprocessed) {
                 todoInjecting = true;
                 try {
-                  await updateAssignmentDisplay(list);
+                  await injectTodoCourseNames(list);
                 } finally {
                   todoInjecting = false;
                 }
@@ -722,7 +684,7 @@
 
           // 更新作业显示
           todoInjecting = true;
-          updateAssignmentDisplay(list).finally(() => {
+          injectTodoCourseNames(list).finally(() => {
             todoInjecting = false;
           });
         }
@@ -840,7 +802,6 @@
                   try {
                     const url = await getPreviewURL(resources[index].id);
                     await downloadFile(url, resources[index].name);
-                    console.debug("Autodownload");
                   } catch (err) {
                     console.warn("[ucloud-Enhanced] 自动下载失败:", err);
                   }

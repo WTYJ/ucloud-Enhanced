@@ -12,7 +12,6 @@
     courseLoaded: false,
     noticeLoaded: false,
     scrollPositions: Object.create(null),
-    themeObserver: null,
     prevOverflow: "",
   };
   let wbTodoCards = [];
@@ -1286,14 +1285,7 @@
     wbRoot.querySelector(".wb-mask").addEventListener("click", wbClose);
     wbRoot.querySelector(".wb-close").addEventListener("click", wbClose);
     wbRoot.querySelector(".wb-fullscreen").addEventListener("click", () => {
-      const next = !settings.workbench.fullscreen;
-      settings.workbench.fullscreen = next;
-      GM_setValue("workbench_fullscreen", next);
-      document
-        .querySelectorAll('input[id="workbench_fullscreen"], input[data-setting-id="workbench_fullscreen"]')
-        .forEach((el) => {
-          el.checked = next;
-        });
+      saveSetting("workbench", "fullscreen", !settings.workbench.fullscreen);
       wbApplyTheme();
     });
     const refreshBtn = wbRoot.querySelector(".wb-refresh");
@@ -1311,11 +1303,7 @@
       }
       if (wbState.tab === "courseView" && wbState.courseView) {
         const sid = wbState.courseView.course && wbState.courseView.course.id;
-        if (sid) {
-          courseWorksCache.delete(sid);
-          coursePendingWorksCache.delete(sid);
-          courseExamsCache.delete(sid);
-        }
+        if (sid) clearCourseActivityCaches(sid);
         wbOpenCourseView(wbState.courseView.course, wbState.courseView.subTab);
         return;
       }
@@ -1326,9 +1314,7 @@
         wbState.noticeLoaded = false;
       } else {
         wbState.todoLoaded = false;
-        courseWorksCache.clear();
-        coursePendingWorksCache.clear();
-        courseExamsCache.clear();
+        clearCourseActivityCaches();
       }
       wbSwitchTab(wbState.tab);
     });
@@ -1337,7 +1323,6 @@
     });
     const obs = new MutationObserver(wbApplyTheme);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    wbState.themeObserver = obs;
   }
 
   function wbUpdateTabs() {
@@ -1567,6 +1552,38 @@
     return key;
   }
 
+  function wbCreateTodoCard(title) {
+    const card = document.createElement("div");
+    card.className = "wb-card";
+    card.innerHTML =
+      '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
+      '<div class="wb-course"></div><div class="wb-meta"></div>';
+    card.querySelector(".wb-card-title").textContent = title || "未命名作业";
+    return card;
+  }
+
+  function wbRenderTodoCourse(card, course, fallback = "未知课程") {
+    const courseEl = card.querySelector(".wb-course");
+    courseEl.textContent = course?.name || fallback;
+    if (course?.teachers) {
+      const teacher = document.createElement("span");
+      teacher.className = "wb-course-teacher";
+      teacher.textContent = " · " + wbFormatTeachers(course.teachers);
+      courseEl.appendChild(teacher);
+    }
+  }
+
+  function wbBindSubtabs(bar, panes, onSelect) {
+    const buttons = bar.querySelectorAll(".wb-subtab");
+    const select = (tab) => {
+      onSelect(tab);
+      buttons.forEach((button) => button.classList.toggle("active", button.dataset.sub === tab));
+      for (const [name, pane] of Object.entries(panes)) pane.hidden = name !== tab;
+    };
+    buttons.forEach((button) => button.addEventListener("click", () => select(button.dataset.sub)));
+    return select;
+  }
+
   function wbAttachCourseFilter(filterBar, cardsList, totalCount, courseCounts) {
     if (!filterBar.isConnected) return;
     if (courseCounts.size <= 1) {
@@ -1651,19 +1668,10 @@
       inner.appendChild(subPending);
       inner.appendChild(subSubmitted);
 
-      const switchSub = (sub) => {
-        const target = sub === "submitted" ? "submitted" : "pending";
-        wbState.todoSubTab = target;
-        subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-          b.classList.toggle("active", b.dataset.sub === target);
-        });
-        subPending.hidden = target !== "pending";
-        subSubmitted.hidden = target !== "submitted";
-      };
-      subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-        b.addEventListener("click", () => switchSub(b.dataset.sub));
+      const switchSub = wbBindSubtabs(subBar, { pending: subPending, submitted: subSubmitted }, (sub) => {
+        wbState.todoSubTab = sub;
       });
-      switchSub(wbState.todoSubTab);
+      switchSub(wbState.todoSubTab === "submitted" ? "submitted" : "pending");
 
       wbTodoCards = [];
       wbSubmittedCards = [];
@@ -1755,26 +1763,10 @@
           if (changed) syncPendingViews();
         };
 
-        const renderCourse = (card, info, fallback) => {
-          const courseEl = card.querySelector(".wb-course");
-          courseEl.textContent = info?.name || fallback;
-          if (info?.teachers) {
-            const tSpan = document.createElement("span");
-            tSpan.className = "wb-course-teacher";
-            tSpan.textContent = " · " + wbFormatTeachers(info.teachers);
-            courseEl.appendChild(tSpan);
-          }
-        };
-
         tasks.forEach((task) => {
-          const card = document.createElement("div");
-          card.className = "wb-card";
-          card.innerHTML =
-            '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
-            '<div class="wb-course"></div><div class="wb-meta"></div>';
-          card.querySelector(".wb-card-title").textContent = task.activityName || task.assignmentTitle || "未命名作业";
+          const card = wbCreateTodoCard(task.activityName || task.assignmentTitle);
           const directCourse = getActivityCourse(task);
-          renderCourse(card, directCourse, "课程加载中…");
+          wbRenderTodoCourse(card, directCourse, "课程加载中…");
           wbRenderTodoMeta(card, task, null);
           card.addEventListener("click", () => {
             const t = Number(task.type);
@@ -1805,7 +1797,7 @@
             taskCourses = infos;
             coursesResolved = true;
             wbTodoCards.forEach(({ card, task }) => {
-              if (card.isConnected) renderCourse(card, infos.get(task), "未知课程");
+              if (card.isConnected) wbRenderTodoCourse(card, infos.get(task));
             });
             syncPendingViews();
           })
@@ -1841,25 +1833,10 @@
           const courseCounts = new Map();
           const nowMs = Date.now();
           items.forEach(({ work, course, endDate, endStr }) => {
-            const card = document.createElement("div");
-            card.className = "wb-card";
+            const card = wbCreateTodoCard(work.assignmentTitle || work.activityName);
             card.dataset.urgency = "later";
-            const courseName = (course && course.name) || "未知课程";
             card.dataset.course = wbCountCourse(courseCounts, course);
-
-            card.innerHTML =
-              '<div class="wb-card-head"><div class="wb-card-title"></div><div class="wb-card-tags"></div></div>' +
-              '<div class="wb-course"></div><div class="wb-meta"></div>';
-            card.querySelector(".wb-card-title").textContent =
-              work.assignmentTitle || work.activityName || "未命名作业";
-            const courseEl = card.querySelector(".wb-course");
-            courseEl.appendChild(document.createTextNode(courseName));
-            if (course && course.teachers) {
-              const tSpan = document.createElement("span");
-              tSpan.className = "wb-course-teacher";
-              tSpan.textContent = " · " + wbFormatTeachers(course.teachers);
-              courseEl.appendChild(tSpan);
-            }
+            wbRenderTodoCourse(card, course);
 
             const tags = card.querySelector(".wb-card-tags");
             const meta = card.querySelector(".wb-meta");
@@ -2287,24 +2264,8 @@
   }
 
   async function wbPreviewAttachment(res) {
-    const { url, onlinePreview } = await getResourcePreview(res.resourceId);
-    const filename = res.resourceName || "附件";
-    if (settings.preview.autoDownload) {
-      downloadFile(url, filename).catch(() => {});
-    }
-    if (OFFICE_EXT_RE.test(filename) && settings.preview.autoSwitchOffice) {
-      openTab(
-        "https://view.officeapps.live.com/op/view.aspx?src=" + encodeURIComponent(url),
-        { active: true, insert: true }
-      );
-    } else if (onlinePreview !== null) {
-      openTab(onlinePreview + encodeURIComponent(url), {
-        active: true,
-        insert: true,
-      });
-    } else {
-      openTab(url, { active: true, insert: true });
-    }
+    const preview = await getResourcePreview(res.resourceId);
+    openResourcePreview(preview, res.resourceName || "附件");
   }
 
   function wbPickFileTypeBadge(filename) {
@@ -2394,6 +2355,25 @@
     return row;
   }
 
+  function wbCreateDetailPane(pane, backLabel, returnTab, openLabel, openPage) {
+    pane.innerHTML = "";
+    const inner = document.createElement("div");
+    inner.className = "wb-inner";
+    const bar = document.createElement("div");
+    bar.className = "wb-detail-bar";
+    bar.innerHTML =
+      `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +
+      `<button class="wb-primary-btn"><span>${openLabel}</span>${WB_ICONS.external}</button>`;
+    bar.querySelector(".wb-back-btn").addEventListener("click", () => wbSwitchTab(returnTab));
+    bar.querySelector(".wb-primary-btn").addEventListener("click", () => {
+      wbClose();
+      openPage();
+    });
+    inner.appendChild(bar);
+    pane.appendChild(inner);
+    return inner;
+  }
+
   async function wbOpenAssignmentDetail(task, courseInfo, returnTab = "todo") {
     if (!wbRoot || !task) return;
     wbSaveCurrentScroll();
@@ -2409,6 +2389,7 @@
     pane.innerHTML = wbSkeletonHtml("todo");
 
     const nativeUrl = buildTaskUrl(task, Number(task.type) === 5 ? "fourth" : "second");
+    const openNative = () => openTaskUrl(nativeUrl);
     try {
       const [json, submitJson] = await Promise.all([
         getDetail(id),
@@ -2421,23 +2402,7 @@
       const workStatus = wbPickWorkStatus(effectiveWork);
       const isSubmittedOrGraded = !!(workStatus && !wbIsWorkPending(effectiveWork));
 
-      pane.innerHTML = "";
-      const inner = document.createElement("div");
-      inner.className = "wb-inner";
-      pane.appendChild(inner);
-
-      // 顶部操作条
-      const bar = document.createElement("div");
-      bar.className = "wb-detail-bar";
-      bar.innerHTML =
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +
-        `<button class="wb-primary-btn"><span>去原页提交 / 查看</span>${WB_ICONS.external}</button>`;
-      bar.querySelector(".wb-back-btn").addEventListener("click", () => wbSwitchTab(returnTab));
-      bar.querySelector(".wb-primary-btn").addEventListener("click", () => {
-        wbClose();
-        openTaskUrl(nativeUrl);
-      });
-      inner.appendChild(bar);
+      const inner = wbCreateDetailPane(pane, backLabel, returnTab, "去原页提交 / 查看", openNative);
 
       // 头部概览卡片
       const hero = document.createElement("div");
@@ -2675,16 +2640,8 @@
       }
     } catch (e) {
       if (wbState.tab !== "detail" || wbState.detail !== view) return;
-      pane.innerHTML =
-        `<div class="wb-inner"><div class="wb-detail-bar">` +
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>${backLabel}</span></button>` +
-        `<button class="wb-primary-btn"><span>打开原页面</span>${WB_ICONS.external}</button>` +
-        `</div>${wbEmptyHtml("加载作业详情失败，请重试或直接打开原页面")}</div>`;
-      pane.querySelector(".wb-back-btn")?.addEventListener("click", () => wbSwitchTab(returnTab));
-      pane.querySelector(".wb-primary-btn")?.addEventListener("click", () => {
-        wbClose();
-        openTaskUrl(nativeUrl);
-      });
+      const inner = wbCreateDetailPane(pane, backLabel, returnTab, "打开原页面", openNative);
+      inner.insertAdjacentHTML("beforeend", wbEmptyHtml("加载作业详情失败，请重试或直接打开原页面"));
     }
   }
 
@@ -2767,6 +2724,7 @@
     pane.innerHTML = wbSkeletonHtml("todo");
 
     const siteId = course.id;
+    const openNative = () => openCoursePage(course);
     try {
       const [tree, worksRecords, exams] = await Promise.all([
         getSiteResourceTree(siteId).catch(() => []),
@@ -2787,23 +2745,7 @@
       });
       const examList = Array.isArray(exams) ? exams : [];
 
-      pane.innerHTML = "";
-      const inner = document.createElement("div");
-      inner.className = "wb-inner";
-      pane.appendChild(inner);
-
-      // 顶部操作条
-      const bar = document.createElement("div");
-      bar.className = "wb-detail-bar";
-      bar.innerHTML =
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>返回课程</span></button>` +
-        `<button class="wb-primary-btn"><span>打开原课程主页</span>${WB_ICONS.external}</button>`;
-      bar.querySelector(".wb-back-btn").addEventListener("click", () => wbSwitchTab("course"));
-      bar.querySelector(".wb-primary-btn").addEventListener("click", () => {
-        wbClose();
-        openCoursePage(course);
-      });
-      inner.appendChild(bar);
+      const inner = wbCreateDetailPane(pane, "返回课程", "course", "打开原课程主页", openNative);
 
       // 课程概览头部卡片
       const titleText = course.name || "未命名课程";
@@ -2842,17 +2784,8 @@
       inner.appendChild(subWork);
       inner.appendChild(subExam);
 
-      const switchSub = (sub) => {
+      const switchSub = wbBindSubtabs(subBar, { resource: subRes, work: subWork, exam: subExam }, (sub) => {
         view.subTab = sub;
-        subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-          b.classList.toggle("active", b.dataset.sub === sub);
-        });
-        subRes.hidden = sub !== "resource";
-        subWork.hidden = sub !== "work";
-        subExam.hidden = sub !== "exam";
-      };
-      subBar.querySelectorAll(".wb-subtab").forEach((b) => {
-        b.addEventListener("click", () => switchSub(b.dataset.sub));
       });
 
       // 子页签 1：课件资源
@@ -3079,16 +3012,8 @@
       switchSub(initialSubTab);
     } catch (e) {
       if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
-      pane.innerHTML =
-        `<div class="wb-inner"><div class="wb-detail-bar">` +
-        `<button class="wb-back-btn">${WB_ICONS.back}<span>返回课程</span></button>` +
-        `<button class="wb-primary-btn"><span>打开原课程主页</span>${WB_ICONS.external}</button>` +
-        `</div>${wbEmptyHtml("加载课程空间失败，请重试或直接打开原课程主页")}</div>`;
-      pane.querySelector(".wb-back-btn")?.addEventListener("click", () => wbSwitchTab("course"));
-      pane.querySelector(".wb-primary-btn")?.addEventListener("click", () => {
-        wbClose();
-        openCoursePage(course);
-      });
+      const inner = wbCreateDetailPane(pane, "返回课程", "course", "打开原课程主页", openNative);
+      inner.insertAdjacentHTML("beforeend", wbEmptyHtml("加载课程空间失败，请重试或直接打开原课程主页"));
     }
   }
 
@@ -3115,9 +3040,7 @@
           quickEl.classList.remove("visible");
           return;
         }
-      }
-      if (!wbState.open) return;
-      if (e.key === "Escape") {
+        if (!wbState.open) return;
         if (wbState.tab === "detail" && wbState.detail) {
           wbSwitchTab(wbState.detail.returnTab || "todo");
         } else if (wbState.tab === "courseView") {
@@ -3127,7 +3050,7 @@
         }
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!wbState.open || e.ctrlKey || e.metaKey || e.altKey) return;
       const activeTarget = (typeof e.composedPath === "function" && e.composedPath()[0]) || e.target;
       const tag = activeTarget && activeTarget.tagName ? activeTarget.tagName.toUpperCase() : "";
       if (tag === "INPUT" || tag === "TEXTAREA" || (activeTarget && activeTarget.isContentEditable)) {
