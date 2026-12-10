@@ -13,7 +13,7 @@
         defaultValue: true
       },
       fullscreen: {
-        label: '工作台全屏',
+        label: '工作台自动全屏',
         description: '工作台以全屏铺满窗口的方式打开（关闭时为居中浮窗）。',
         defaultValue: false
       }
@@ -1118,12 +1118,11 @@
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
       }
-      #yzHelper-quick .quick-check-btn .ue-btn-ico,
-      #section-about .about-btn .ue-btn-ico {
+      #yzHelper-quick .quick-check-btn .ue-btn-ico {
           flex-shrink: 0;
       }
       #yzHelper-quick .quick-check-btn.is-loading .ue-btn-ico,
-      #section-about .about-btn.is-loading .ue-btn-ico {
+      #section-about .about-action.is-loading .ue-btn-ico {
           animation: ueSpin 0.8s linear infinite;
       }
       #yzHelper-quick .quick-check-btn:hover {
@@ -1385,111 +1384,112 @@
           color: var(--ue-text-2);
       }
 
-      #section-about .about-content {
-          line-height: 1.68;
-          font-size: 13px;
-          color: var(--ue-text);
-      }
-
       #section-about .about-card {
           background: var(--ue-card);
           border: 1px solid var(--ue-border);
-          border-radius: 12px;
-          padding: 14px 16px;
-          margin-bottom: 12px;
+          border-radius: 14px;
+          overflow: hidden;
       }
-
-      #section-about h4 {
-          margin: 0 0 8px;
-          font-size: 13px;
-          font-weight: 700;
-          color: var(--ue-text);
-      }
-
-      #section-about ul {
-          margin: 0;
-          padding-left: 18px;
-          color: var(--ue-text-2);
-      }
-
-      #section-about li {
-          margin-bottom: 5px;
-      }
-      #section-about li strong {
-          color: var(--ue-text);
-          font-weight: 600;
-      }
-
-      #section-about .about-actions {
+      #section-about .about-identity {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
-          gap: 8px;
+          gap: 13px;
+          padding: 20px 16px;
+          background: linear-gradient(125deg, var(--ue-accent-weak), transparent 80%);
       }
-
-      #section-about .github-link {
-          display: inline-flex;
+      #section-about .about-mark {
+          display: grid;
+          place-items: center;
+          flex: none;
+          width: 42px;
+          height: 42px;
+          border-radius: 12px;
+          background: linear-gradient(135deg, #3d7bff, #2962ff);
+          color: #fff;
+          box-shadow: 0 4px 12px rgba(41, 98, 255, 0.26);
+      }
+      #section-about .about-mark svg {
+          width: 22px;
+          height: 22px;
+      }
+      #section-about .about-project {
+          flex: 1 1 128px;
+          min-width: 0;
+          overflow-wrap: anywhere;
+      }
+      #section-about .about-project h3 {
+          margin: 0;
+          font-size: 18px;
+          line-height: 1.25;
+          font-weight: 700;
+          color: var(--ue-text);
+      }
+      #section-about .about-project p {
+          margin: 4px 0 0;
+          font-size: 12px;
+          line-height: 1.45;
+          color: var(--ue-text-2);
+      }
+      #section-about .about-actions {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+          gap: 8px;
+          padding: 12px;
+          border-top: 1px solid var(--ue-border);
+      }
+      #section-about .about-action {
+          display: flex;
           align-items: center;
-          padding: 7px 13px;
+          justify-content: center;
+          gap: 7px;
+          min-height: 42px;
+          min-width: 0;
+          padding: 8px;
+          box-sizing: border-box;
           background: var(--ue-bg);
           border: 1px solid var(--ue-border);
-          border-radius: 8px;
+          border-radius: 9px;
           color: var(--ue-text);
           text-decoration: none;
-          font-size: 12.5px;
-          font-weight: 500;
-          transition: border-color 0.15s, color 0.15s;
+          font: inherit;
+          font-size: 13px;
+          font-weight: 600;
+          line-height: 1.35;
+          cursor: pointer;
+          transition: background 0.15s, color 0.15s, border-color 0.15s;
       }
-
-      #section-about .github-link:hover {
+      #section-about .about-action svg {
+          width: 16px;
+          height: 16px;
+          flex: none;
+      }
+      #section-about .about-action span {
+          overflow-wrap: anywhere;
+      }
+      #section-about .about-action:not(:disabled):hover {
+          background: var(--ue-accent-weak);
           border-color: var(--ue-accent);
           color: var(--ue-accent-text);
       }
-
-      #section-about .github-icon {
-          margin-right: 6px;
-          fill: currentColor;
+      #section-about .about-action:focus-visible {
+          outline: 2px solid var(--ue-accent-text);
+          outline-offset: 2px;
       }
-
-      #section-about .about-btn {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
+      #section-about .about-action-primary {
+          grid-column: 1 / -1;
           background: var(--ue-accent);
+          border-color: transparent;
           color: #fff;
-          border: none;
-          border-radius: 8px;
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 600;
-          cursor: pointer;
-          transition: background 0.15s;
       }
-      #section-about .about-btn:hover {
+      #section-about .about-action-primary:not(:disabled):hover {
           background: #1f4fe0;
+          border-color: transparent;
+          color: #fff;
       }
-      #section-about .about-btn:disabled {
-          opacity: 0.6;
+      #section-about .about-action-primary:disabled {
+          opacity: 0.65;
           cursor: default;
-      }
-      #section-about .about-update-tip {
-          margin-top: 8px;
-          font-size: 11.5px;
-          color: var(--ue-text-2);
-      }
-
-      #section-about .feedback-note {
-          margin: 10px 0 0;
-          font-size: 12px;
-          color: var(--ue-text-2);
-      }
-
-      #section-about a {
-          color: var(--ue-accent-text);
-          text-decoration: none;
-      }
-      #section-about a:hover {
-          text-decoration: underline;
       }
 
       /* ===== 开关（设置面板与快捷面板共用） ===== */
@@ -1988,35 +1988,30 @@
           <div class="section-head">
             <div class="section-title">关于助手</div>
           </div>
-          <div class="about-content">
-            <div class="about-card">
-              <h4>核心功能</h4>
-              <ul>
-                <li><strong>独立工作台</strong>：待办（待完成 / 已提交 / 折叠过期不可补交）、课程、通知三合一，支持全屏与滚动记忆</li>
-                <li><strong>作业详情与批改透视</strong>：直接查看要求、附件、班级进度及得分、评语与已交附件</li>
-                <li><strong>课程空间</strong>：课件按章节搜索、在线预览与单文件/批量实时进度下载，本课作业与测试一览</li>
-                <li><strong>自动深色模式</strong>：CSSOM 引擎跟随系统即时切换，覆盖一级平台与二级云邮空间</li>
-                <li><strong>预览与原页增强</strong>：Office 365 / 浏览器原生 PDF 预览、解除复制限制与标题优化</li>
-              </ul>
-            </div>
-
-            <div class="about-card">
-              <h4>更新与反馈</h4>
-              <div class="about-actions">
-                <button id="yzHelper-check-update" class="about-btn">${UPDATE_ICON_SVG}<span>立即检查更新</span></button>
-                <a href="https://github.com/WTYJ/ucloud-Enhanced/" target="_blank" class="github-link">
-                  <svg class="github-icon" height="15" width="15" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path>
-                  </svg>
-                  <span>GitHub 主页</span>
-                </a>
+          <div class="about-card">
+            <div class="about-identity">
+              <span class="about-mark">${SETTINGS_ICON_SVG}</span>
+              <div class="about-project">
+                <h3>ucloud-Enhanced</h3>
+                <p>北邮云邮教学空间增强脚本</p>
               </div>
-              <div class="about-update-tip">每次打开页面启动时自动检查，也可随时手动检查</div>
-              <p class="feedback-note">
-                遇到问题或有新建议，欢迎前往
-                <a href="https://github.com/WTYJ/ucloud-Enhanced/issues" target="_blank">GitHub Issues</a>
-                提交反馈。
-              </p>
+            </div>
+            <div class="about-actions">
+              <button type="button" id="yzHelper-check-update" class="about-action about-action-primary">
+                ${UPDATE_ICON_SVG}<span>检查更新</span>
+              </button>
+              <a href="https://github.com/WTYJ/ucloud-Enhanced/" target="_blank" rel="noopener noreferrer" class="about-action">
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path>
+                </svg>
+                <span>GitHub 仓库</span>
+              </a>
+              <a href="https://github.com/WTYJ/ucloud-Enhanced/issues" target="_blank" rel="noopener noreferrer" class="about-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a7 7 0 0 1-7 7H4l1.9-3.8A7 7 0 0 1 11 5h3a7 7 0 0 1 7 7Z"/><path d="M9 12h.01m3 0h.01m3 0h.01"/>
+                </svg>
+                <span>问题反馈</span>
+              </a>
             </div>
           </div>
         </div>

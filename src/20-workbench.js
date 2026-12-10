@@ -142,6 +142,7 @@
       --wb-skel-b: #f3f6fa;
       --wb-scroll: rgba(15, 23, 42, 0.16);
       --wb-scroll-hover: rgba(15, 23, 42, 0.28);
+      --wb-panel-motion: 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     }
     :host(.wb-dark) {
@@ -174,17 +175,14 @@
       inset: 0;
       background: rgba(0, 0, 0, 0.52);
       opacity: 0;
-      transition: opacity 0.2s ease;
+      transition: opacity var(--wb-panel-motion);
     }
     :host(.wb-open) .wb-mask { opacity: 1; }
-    :host(.wb-full) .wb-mask { display: none; }
+    :host(.wb-full) .wb-mask { opacity: 0; pointer-events: none; }
 
     .wb-panel {
       position: fixed;
-      left: 50%;
-      top: 50%;
-      width: min(1040px, calc(100vw - 48px));
-      height: min(760px, calc(100vh - 64px));
+      inset: max(32px, calc((100vh - 760px) / 2)) max(24px, calc((100vw - 1040px) / 2));
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -193,20 +191,20 @@
       border-radius: 20px;
       box-shadow: var(--wb-shadow);
       opacity: 0;
-      transform: translate(-50%, calc(-50% + 10px)) scale(0.98);
-      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.2s ease;
+      transform: translateY(10px) scale(0.98);
+      transition:
+        opacity 0.2s ease,
+        transform var(--wb-panel-motion),
+        inset var(--wb-panel-motion),
+        border-radius var(--wb-panel-motion),
+        box-shadow var(--wb-panel-motion);
     }
     :host(.wb-open) .wb-panel {
       opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
+      transform: none;
     }
     :host(.wb-full) .wb-panel {
-      left: 0;
-      top: 0;
-      width: 100vw;
-      height: 100vh;
-      max-width: none;
-      max-height: none;
+      inset: 0;
       border-radius: 0;
       box-shadow: none;
       transform: scale(0.99);
