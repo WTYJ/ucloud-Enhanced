@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ucloud-Enhanced
 // @namespace    https://github.com/WTYJ/ucloud-Enhanced
-// @version      2.8.5
+// @version      2.8.6
 // @description  独立工作台（待办/课程/通知/资源一站式管理），自动深色模式，Office 365 与浏览器原生 PDF 预览，作业所属课程直达，解除复制限制，课件下载增强，优化页面标题
 // @author       WTYJ (基于 uarix/ucloud-Evolved 二次开发)
 // @match        https://ucloud.bupt.edu.cn/*
@@ -1403,6 +1403,38 @@ function escapeHtml(text) {
           position: relative;
           background: var(--ue-bg);
           box-sizing: border-box;
+      }
+
+      @media (max-width: 430px) {
+          #yzHelper-main {
+              flex-direction: column;
+          }
+          #yzHelper-settings-sidebar {
+              width: auto;
+              display: grid;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+              padding: 6px;
+              border-right: 0;
+              border-bottom: 1px solid var(--ue-border);
+          }
+          #yzHelper-settings-sidebar .menu-item {
+              flex-direction: column;
+              justify-content: center;
+              padding: 6px 3px;
+              gap: 4px;
+              font-size: 12px;
+              text-align: center;
+          }
+          #yzHelper-settings-sidebar .menu-item.is-bottom {
+              margin-top: 0;
+          }
+          #yzHelper-settings-sidebar .menu-sep,
+          #yzHelper-settings-sidebar .menu-item.active::before {
+              display: none;
+          }
+          #yzHelper-settings-content {
+              padding: 14px 12px 18px;
+          }
       }
 
       #yzHelper-settings-content .settings-section {
@@ -3010,7 +3042,7 @@ function escapeHtml(text) {
   let wbCourseLoadSeq = 0;
   let wbNoticeLoadSeq = 0;
   let wbTicker = null;
-  let wbCoursePendingCounts = new Map();
+  let wbCoursePending = new Map();
   let wbCourseGridRerender = null;
   let wbActiveCourseDownload = null;
 
@@ -4075,12 +4107,15 @@ function escapeHtml(text) {
       border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
-      background: rgba(239, 68, 68, 0.12);
-      color: #dc2626;
+      background: var(--wb-surface-2);
+      color: var(--wb-text-2);
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
-    :host(.wb-dark) .wb-course-pending { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+    .wb-course-pending[data-urgency="soon"] { background: rgba(245, 158, 11, 0.15); color: #92400e; }
+    :host(.wb-dark) .wb-course-pending[data-urgency="soon"] { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .wb-course-pending:is([data-urgency="urgent"], [data-urgency="overdue"]) { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
+    :host(.wb-dark) .wb-course-pending:is([data-urgency="urgent"], [data-urgency="overdue"]) { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
     .wb-pin-btn {
       width: 28px;
       height: 28px;
@@ -4477,6 +4512,14 @@ function escapeHtml(text) {
     return "距截止" + formatRemain(diff).text;
   }
 
+  function wbUpdateCoursePendingBadges(root, nowMs) {
+    for (const badge of root.querySelectorAll(".wb-course-pending[data-deadline]")) {
+      const remain = formatRemain(Number(badge.dataset.deadline) - nowMs);
+      badge.dataset.urgency = remain.cls;
+      badge.title = remain.text;
+    }
+  }
+
   function wbUpdateTodoBadges() {
     const nowMs = Date.now();
     wbTodoCards.forEach(({ card, endDate }) => {
@@ -4493,6 +4536,7 @@ function escapeHtml(text) {
       chip.textContent = wbFormatSubmittedRemain(endDate, nowMs);
     });
     wbArchiveDueTodos?.(nowMs);
+    wbUpdateCoursePendingBadges(wbRoot, nowMs);
   }
 
   async function wbCollectSubmittedActiveWorks() {
@@ -4665,7 +4709,7 @@ function escapeHtml(text) {
 
       // 子页签 1：待完成
       if (!tasks.length) {
-        wbCoursePendingCounts = new Map();
+        wbCoursePending = new Map();
         if (wbCourseGridRerender) wbCourseGridRerender();
         subPending.innerHTML = wbEmptyHtml("当前没有待办事项");
       } else {
@@ -4711,15 +4755,18 @@ function escapeHtml(text) {
           if (coursesResolved) {
             const courseCounts = new Map();
             const pendingById = new Map();
-            activeItems.forEach(({ card, task }) => {
+            activeItems.forEach(({ card, task, endDate }) => {
               const info = taskCourses.get(task);
               if (info?.id != null && info.id !== "") {
                 const cid = String(info.id);
-                pendingById.set(cid, (pendingById.get(cid) || 0) + 1);
+                const pending = pendingById.get(cid) || { count: 0, deadline: Infinity };
+                pending.count++;
+                if (endDate) pending.deadline = Math.min(pending.deadline, endDate.getTime());
+                pendingById.set(cid, pending);
               }
               if (card.isConnected) card.dataset.course = wbCountCourse(courseCounts, info);
             });
-            wbCoursePendingCounts = pendingById;
+            wbCoursePending = pendingById;
             if (wbCourseGridRerender) wbCourseGridRerender();
             wbAttachCourseFilter(filterBar, activeItems, activeCount, courseCounts);
           }
@@ -5131,12 +5178,13 @@ function escapeHtml(text) {
           const titleText = course.name || "未命名课程";
           const tone = WB_COURSE_PALETTE[wbPickCourseTone(titleText)];
           const isPinned = pinnedSet.has(String(course.id));
-          const pendingNum = wbCoursePendingCounts.get(String(course.id)) || 0;
+          const pending = wbCoursePending.get(String(course.id));
+          const deadlineAttr = Number.isFinite(pending?.deadline) ? ` data-deadline="${pending.deadline}"` : "";
           item.innerHTML =
             '<div class="wb-course-avatar"></div>' +
             '<div class="wb-course-info"><div class="wb-course-title"></div><div class="wb-course-meta"></div></div>' +
             '<div class="wb-course-badges">' +
-            (pendingNum > 0 ? `<span class="wb-course-pending">${pendingNum} 待办</span>` : "") +
+            (pending ? `<span class="wb-course-pending"${deadlineAttr}>${pending.count} 待办</span>` : "") +
             `<button class="wb-pin-btn${isPinned ? " pinned" : ""}" type="button" title="${isPinned ? "取消置顶" : "星标置顶"}">${WB_ICONS.star}</button>` +
             `<span class="wb-course-arrow">${WB_ICONS.arrow}</span>` +
             "</div>";
@@ -5163,6 +5211,7 @@ function escapeHtml(text) {
           });
           grid.appendChild(item);
         });
+        wbUpdateCoursePendingBadges(grid, Date.now());
       };
       wbCourseGridRerender = () => {
         if (grid.isConnected) renderGrid(search.value.trim());

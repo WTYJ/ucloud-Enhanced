@@ -1312,6 +1312,38 @@
           box-sizing: border-box;
       }
 
+      @media (max-width: 430px) {
+          #yzHelper-main {
+              flex-direction: column;
+          }
+          #yzHelper-settings-sidebar {
+              width: auto;
+              display: grid;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+              padding: 6px;
+              border-right: 0;
+              border-bottom: 1px solid var(--ue-border);
+          }
+          #yzHelper-settings-sidebar .menu-item {
+              flex-direction: column;
+              justify-content: center;
+              padding: 6px 3px;
+              gap: 4px;
+              font-size: 12px;
+              text-align: center;
+          }
+          #yzHelper-settings-sidebar .menu-item.is-bottom {
+              margin-top: 0;
+          }
+          #yzHelper-settings-sidebar .menu-sep,
+          #yzHelper-settings-sidebar .menu-item.active::before {
+              display: none;
+          }
+          #yzHelper-settings-content {
+              padding: 14px 12px 18px;
+          }
+      }
+
       #yzHelper-settings-content .settings-section {
           display: none;
       }
