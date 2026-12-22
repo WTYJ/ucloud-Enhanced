@@ -74,8 +74,12 @@
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     star:
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    happy:
+      '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
     empty:
-      '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 15s1.5-2 4-2 4 2 4 2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
+      '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+    error:
+      '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
   };
 
   const WB_COURSE_PALETTE = [
@@ -113,8 +117,10 @@
     );
   }
 
-  function wbEmptyHtml(text) {
-    return `<div class="wb-empty"><div class="wb-empty-icon">${WB_ICONS.empty}</div><div>${escapeHtml(text)}</div></div>`;
+  function wbEmptyHtml(text, variant = "empty") {
+    const icon = WB_ICONS[variant] || WB_ICONS.empty;
+    const cls = variant === "happy" ? " is-happy" : variant === "error" ? " is-error" : "";
+    return `<div class="wb-empty${cls}"><div class="wb-empty-icon">${icon}</div><div>${escapeHtml(text)}</div></div>`;
   }
 
   const WB_CSS = `
@@ -351,6 +357,10 @@
     }
     .wb-empty[hidden] { display: none; }
     .wb-empty-icon { opacity: 0.65; }
+    .wb-empty.is-happy .wb-empty-icon { opacity: 0.85; color: #16a34a; }
+    :host(.wb-dark) .wb-empty.is-happy .wb-empty-icon { color: #4ade80; }
+    .wb-empty.is-error .wb-empty-icon { opacity: 0.85; color: #dc2626; }
+    :host(.wb-dark) .wb-empty.is-error .wb-empty-icon { color: #f87171; }
     .wb-skel-bar, .wb-skel-line, .wb-skel-course {
       background: linear-gradient(90deg, var(--wb-skel-a) 25%, var(--wb-skel-b) 50%, var(--wb-skel-a) 75%);
       background-size: 200% 100%;
@@ -1690,7 +1700,7 @@
       if (!tasks.length) {
         wbCoursePending = new Map();
         if (wbCourseGridRerender) wbCourseGridRerender();
-        subPending.innerHTML = wbEmptyHtml("当前没有待办事项");
+        subPending.innerHTML = wbEmptyHtml("当前没有待办事项", "happy");
       } else {
         const filterBar = document.createElement("div");
         filterBar.className = "wb-filter-bar";
@@ -1701,7 +1711,7 @@
         subPending.appendChild(activeListEl);
 
         const activeEmptyEl = document.createElement("div");
-        activeEmptyEl.innerHTML = wbEmptyHtml("当前没有可提交的待办事项");
+        activeEmptyEl.innerHTML = wbEmptyHtml("当前没有可提交的待办事项", "happy");
         activeEmptyEl.hidden = true;
         subPending.appendChild(activeEmptyEl);
 
@@ -1892,12 +1902,13 @@
         .catch(() => {
           if (seq !== wbTodoLoadSeq || !subSubmitted.isConnected) return;
           if (submittedNumEl) submittedNumEl.textContent = "!";
-          subSubmitted.innerHTML = wbEmptyHtml("加载已提交作业失败，请点击刷新重试");
+          subSubmitted.innerHTML = wbEmptyHtml("加载已提交作业失败，请点击右上角刷新重试", "error");
         });
     } catch (e) {
       if (seq !== wbTodoLoadSeq) return;
       pane.innerHTML = wbEmptyHtml(
-        e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "加载失败，请稍后重试"
+        e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "待办加载失败，请点击右上角刷新重试",
+        "error"
       );
       wbState.todoLoaded = false;
     }
@@ -2089,7 +2100,8 @@
     } catch (e) {
       if (seq !== wbNoticeLoadSeq) return;
       pane.innerHTML = wbEmptyHtml(
-        e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "加载失败，请稍后重试"
+        e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "通知加载失败，请点击右上角刷新重试",
+        "error"
       );
       wbState.noticeLoaded = false;
     }
@@ -2200,7 +2212,8 @@
     } catch (e) {
       if (seq !== wbCourseLoadSeq) return;
       pane.innerHTML = wbEmptyHtml(
-        e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "加载失败，请稍后重试"
+        e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "课程列表加载失败，请点击右上角刷新重试",
+        "error"
       );
       wbState.courseLoaded = false;
     }
@@ -2656,7 +2669,13 @@
     } catch (e) {
       if (wbState.tab !== "detail" || wbState.detail !== view) return;
       const inner = wbCreateDetailPane(pane, backLabel, returnTab, "打开原页面", openNative);
-      inner.insertAdjacentHTML("beforeend", wbEmptyHtml("加载作业详情失败，请重试或直接打开原页面"));
+      inner.insertAdjacentHTML(
+        "beforeend",
+        wbEmptyHtml(
+          e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "加载作业详情失败，请重试或直接打开原页面",
+          "error"
+        )
+      );
     }
   }
 
@@ -2925,7 +2944,7 @@
 
       // 子页签 2：课程作业
       if (!works.length) {
-        subWork.innerHTML = wbEmptyHtml("本课程暂无作业");
+        subWork.innerHTML = wbEmptyHtml("本课程暂无作业", "happy");
       } else {
         works.forEach((work) => {
           const card = document.createElement("div");
@@ -2981,7 +3000,7 @@
 
       // 子页签 3：课程测试
       if (!examList.length) {
-        subExam.innerHTML = wbEmptyHtml("本课程暂无测试");
+        subExam.innerHTML = wbEmptyHtml("本课程暂无测试", "happy");
       } else {
         examList.forEach((exam) => {
           const card = document.createElement("div");
@@ -3028,7 +3047,13 @@
     } catch (e) {
       if (wbState.tab !== "courseView" || wbState.courseView !== view) return;
       const inner = wbCreateDetailPane(pane, "返回课程", "course", "打开原课程主页", openNative);
-      inner.insertAdjacentHTML("beforeend", wbEmptyHtml("加载课程空间失败，请重试或直接打开原课程主页"));
+      inner.insertAdjacentHTML(
+        "beforeend",
+        wbEmptyHtml(
+          e && e.isAuthError ? "登录状态已过期，请刷新页面重新登录" : "加载课程空间失败，请重试或直接打开原课程主页",
+          "error"
+        )
+      );
     }
   }
 
