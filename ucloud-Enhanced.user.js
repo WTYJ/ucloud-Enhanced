@@ -4241,10 +4241,15 @@ function escapeHtml(text) {
     .wb-file-ext.media { background: rgba(99, 102, 241, 0.14); color: #4f46e5; }
     .wb-file-ext.code { background: var(--wb-surface-2); color: var(--wb-text-2); }
     .wb-ghost-btn.done {
+      min-width: 84px;
+      justify-content: center;
       border-color: rgba(16, 185, 129, 0.45);
       background: rgba(16, 185, 129, 0.12);
       color: #059669;
     }
+    .wb-ghost-btn .wb-dl-retry { display: none; }
+    .wb-ghost-btn.done:hover:not(:disabled) .wb-dl-label { display: none; }
+    .wb-ghost-btn.done:hover:not(:disabled) .wb-dl-retry { display: inline; }
     .wb-ghost-btn.done:hover:not(:disabled) {
       border-color: rgba(16, 185, 129, 0.7);
       background: rgba(16, 185, 129, 0.2);
@@ -5358,7 +5363,7 @@ function escapeHtml(text) {
       '<span class="wb-attach-name"></span>' +
       '<div class="wb-attach-btns">' +
       `<button class="wb-ghost-btn wb-act-preview">${WB_ICONS.eye}<span>预览</span></button>` +
-      `<button class="wb-ghost-btn wb-act-dl">${WB_ICONS.download}<span>下载</span></button>` +
+      `<button class="wb-ghost-btn wb-act-dl">${WB_ICONS.download}<span class="wb-dl-label">下载</span><span class="wb-dl-retry">重新下载</span></button>` +
       "</div>";
     const normalized = { resourceId: rid, resourceName: fname };
     const nameEl = row.querySelector(".wb-attach-name");
@@ -5381,19 +5386,17 @@ function escapeHtml(text) {
     });
 
     const dlBtn = row.querySelector(".wb-act-dl");
-    const dlSpan = dlBtn.querySelector("span");
+    const dlSpan = dlBtn.querySelector(".wb-dl-label");
     let hasDownloaded = false;
     const markDownloaded = () => {
       hasDownloaded = true;
       if (!dlBtn.isConnected) return;
       dlBtn.classList.add("done");
-      dlBtn.title = "点击重新下载";
       dlSpan.textContent = "已下载";
     };
     row._wbMarkDownloaded = markDownloaded;
     dlBtn.addEventListener("click", async () => {
       dlBtn.classList.remove("done");
-      dlBtn.removeAttribute("title");
       dlBtn.disabled = true;
       dlSpan.textContent = "准备中…";
       try {
