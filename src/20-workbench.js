@@ -1224,10 +1224,20 @@
       background: rgba(16, 185, 129, 0.12);
       color: #059669;
     }
+    .wb-ghost-btn.done:hover:not(:disabled) {
+      border-color: rgba(16, 185, 129, 0.7);
+      background: rgba(16, 185, 129, 0.2);
+      color: #047857;
+    }
     :host(.wb-dark) .wb-ghost-btn.done {
       border-color: rgba(52, 211, 153, 0.4);
       background: rgba(52, 211, 153, 0.16);
       color: #6ee7b7;
+    }
+    :host(.wb-dark) .wb-ghost-btn.done:hover:not(:disabled) {
+      border-color: rgba(52, 211, 153, 0.65);
+      background: rgba(52, 211, 153, 0.24);
+      color: #a7f3d0;
     }
     :host(.wb-dark) .wb-file-ext.pdf { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
     :host(.wb-dark) .wb-file-ext.ppt { background: rgba(251, 146, 60, 0.22); color: #fdba74; }
@@ -2351,10 +2361,18 @@
 
     const dlBtn = row.querySelector(".wb-act-dl");
     const dlSpan = dlBtn.querySelector("span");
-    let dlDoneTimer = null;
+    let hasDownloaded = false;
+    const markDownloaded = () => {
+      hasDownloaded = true;
+      if (!dlBtn.isConnected) return;
+      dlBtn.classList.add("done");
+      dlBtn.title = "点击重新下载";
+      dlSpan.textContent = "已下载";
+    };
+    row._wbMarkDownloaded = markDownloaded;
     dlBtn.addEventListener("click", async () => {
-      clearTimeout(dlDoneTimer);
       dlBtn.classList.remove("done");
+      dlBtn.removeAttribute("title");
       dlBtn.disabled = true;
       dlSpan.textContent = "准备中…";
       try {
@@ -2365,16 +2383,13 @@
             dlSpan.textContent = pct === null ? "下载中…" : `下载中 ${pct}%`;
           }
         });
-        dlBtn.classList.add("done");
-        dlSpan.textContent = "已下载";
-        dlDoneTimer = setTimeout(() => {
-          if (dlBtn.isConnected) {
-            dlBtn.classList.remove("done");
-            dlSpan.textContent = "下载";
-          }
-        }, 1500);
+        markDownloaded();
       } catch (e) {
-        dlSpan.textContent = "下载";
+        if (hasDownloaded) {
+          markDownloaded();
+        } else {
+          dlSpan.textContent = "下载";
+        }
         showNotification("下载失败", "无法获取文件下载链接");
       } finally {
         dlBtn.disabled = false;
@@ -2837,6 +2852,7 @@
         const resSearch = resBar.querySelector(".wb-search");
         const batchBtn = resBar.querySelector(".wb-batch-dl");
         const batchSpan = batchBtn.querySelector("span");
+        const rowByRes = new Map();
         const runBatchDownload = async (files, spanEl, idleText) => {
           if (wbActiveCourseDownload && wbActiveCourseDownload.spanEl === spanEl) {
             wbCancelCourseDownload();
@@ -2870,6 +2886,12 @@
                   }
                 }
               );
+              if (!job.cancelled) {
+                const targetRow = rowByRes.get(f);
+                if (targetRow && typeof targetRow._wbMarkDownloaded === "function") {
+                  targetRow._wbMarkDownloaded();
+                }
+              }
             } catch (e) {
               console.warn("[ucloud-Enhanced] 批量下载单文件失败:", f.resourceName, e);
             }
@@ -2909,6 +2931,7 @@
 
           const rows = g.files.map((res) => {
             const row = wbCreateAttachmentRow(res, "未命名文件");
+            rowByRes.set(res, row);
             listEl.appendChild(row);
             return { row, res, nameLower: String(res.resourceName || "").toLowerCase() };
           });
