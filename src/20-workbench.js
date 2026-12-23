@@ -1219,17 +1219,21 @@
     .wb-file-ext.img { background: rgba(20, 184, 166, 0.14); color: #0f766e; }
     .wb-file-ext.media { background: rgba(99, 102, 241, 0.14); color: #4f46e5; }
     .wb-file-ext.code { background: var(--wb-surface-2); color: var(--wb-text-2); }
-    .wb-ghost-btn.done {
-      min-width: 84px;
+    .wb-act-dl {
+      min-width: 96px;
       justify-content: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .wb-ghost-btn .wb-dl-retry,
+    .wb-ghost-btn .wb-dl-cancel { display: none; }
+    .wb-ghost-btn.done {
       border-color: rgba(16, 185, 129, 0.45);
       background: rgba(16, 185, 129, 0.12);
       color: #059669;
     }
-    .wb-ghost-btn .wb-dl-retry { display: none; }
-    .wb-ghost-btn.done:hover:not(:disabled) .wb-dl-label { display: none; }
-    .wb-ghost-btn.done:hover:not(:disabled) .wb-dl-retry { display: inline; }
-    .wb-ghost-btn.done:hover:not(:disabled) {
+    .wb-ghost-btn.done:hover .wb-dl-label { display: none; }
+    .wb-ghost-btn.done:hover .wb-dl-retry { display: inline; }
+    .wb-ghost-btn.done:hover {
       border-color: rgba(16, 185, 129, 0.7);
       background: rgba(16, 185, 129, 0.2);
       color: #047857;
@@ -1239,11 +1243,28 @@
       background: rgba(52, 211, 153, 0.16);
       color: #6ee7b7;
     }
-    :host(.wb-dark) .wb-ghost-btn.done:hover:not(:disabled) {
+    :host(.wb-dark) .wb-ghost-btn.done:hover {
       border-color: rgba(52, 211, 153, 0.65);
       background: rgba(52, 211, 153, 0.24);
       color: #a7f3d0;
     }
+    .wb-ghost-btn.downloading {
+      border-color: var(--wb-accent);
+      background: var(--wb-accent-soft);
+      color: var(--wb-accent-text);
+    }
+    .wb-ghost-btn.downloading:hover {
+      border-color: rgba(239, 68, 68, 0.6);
+      background: rgba(239, 68, 68, 0.12);
+      color: #dc2626;
+    }
+    :host(.wb-dark) .wb-ghost-btn.downloading:hover {
+      border-color: rgba(248, 113, 113, 0.6);
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+    }
+    .wb-ghost-btn.downloading:hover .wb-dl-label { display: none; }
+    .wb-ghost-btn.downloading:hover .wb-dl-cancel { display: inline; }
     :host(.wb-dark) .wb-file-ext.pdf { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
     :host(.wb-dark) .wb-file-ext.ppt { background: rgba(251, 146, 60, 0.22); color: #fdba74; }
     :host(.wb-dark) .wb-file-ext.doc { background: rgba(96, 165, 250, 0.2); color: #93c5fd; }
@@ -2342,7 +2363,7 @@
       '<span class="wb-attach-name"></span>' +
       '<div class="wb-attach-btns">' +
       `<button class="wb-ghost-btn wb-act-preview">${WB_ICONS.eye}<span>预览</span></button>` +
-      `<button class="wb-ghost-btn wb-act-dl">${WB_ICONS.download}<span class="wb-dl-label">下载</span><span class="wb-dl-retry">重新下载</span></button>` +
+      `<button class="wb-ghost-btn wb-act-dl">${WB_ICONS.download}<span class="wb-dl-label">下载</span><span class="wb-dl-retry">重新下载</span><span class="wb-dl-cancel">取消下载</span></button>` +
       "</div>";
     const normalized = { resourceId: rid, resourceName: fname };
     const nameEl = row.querySelector(".wb-attach-name");
@@ -2367,35 +2388,65 @@
     const dlBtn = row.querySelector(".wb-act-dl");
     const dlSpan = dlBtn.querySelector(".wb-dl-label");
     let hasDownloaded = false;
+    let activeJob = null;
     const markDownloaded = () => {
       hasDownloaded = true;
       if (!dlBtn.isConnected) return;
+      dlBtn.classList.remove("downloading");
       dlBtn.classList.add("done");
       dlSpan.textContent = "已下载";
     };
-    row._wbMarkDownloaded = markDownloaded;
+    const restoreIdle = () => {
+      if (!dlBtn.isConnected) return;
+      dlBtn.classList.remove("downloading");
+      if (hasDownloaded) {
+        dlBtn.classList.add("done");
+        dlSpan.textContent = "已下载";
+      } else {
+        dlBtn.classList.remove("done");
+        dlSpan.textContent = "下载";
+      }
+    };
+    row._wbMarkDownloaded = () => {
+      if (activeJob) {
+        hasDownloaded = true;
+        return;
+      }
+      markDownloaded();
+    };
     dlBtn.addEventListener("click", async () => {
+      if (activeJob) {
+        activeJob.cancelled = true;
+        activeJob = null;
+        restoreIdle();
+        return;
+      }
+      const job = { cancelled: false };
+      activeJob = job;
+      const isCancelled = () => job.cancelled || activeJob !== job || !dlBtn.isConnected;
       dlBtn.classList.remove("done");
-      dlBtn.disabled = true;
+      dlBtn.classList.add("downloading");
       dlSpan.textContent = "准备中…";
       try {
         const url = await getPreviewURL(rid);
+        if (isCancelled()) return;
         dlSpan.textContent = "下载中…";
-        await downloadFile(url, fname, null, (pct) => {
-          if (dlSpan.isConnected) {
+        await downloadFile(url, fname, isCancelled, (pct) => {
+          if (!isCancelled() && dlSpan.isConnected) {
             dlSpan.textContent = pct === null ? "下载中…" : `下载中 ${pct}%`;
           }
         });
-        markDownloaded();
+        if (isCancelled()) return;
+        hasDownloaded = true;
       } catch (e) {
-        if (hasDownloaded) {
-          markDownloaded();
-        } else {
-          dlSpan.textContent = "下载";
+        if (!isCancelled()) {
+          showNotification("下载失败", "无法获取文件下载链接");
         }
-        showNotification("下载失败", "无法获取文件下载链接");
       } finally {
-        dlBtn.disabled = false;
+        if (activeJob === job) {
+          activeJob = null;
+          restoreIdle();
+        }
       }
     });
     return row;
