@@ -1219,9 +1219,12 @@
     .wb-file-ext.img { background: rgba(20, 184, 166, 0.14); color: #0f766e; }
     .wb-file-ext.media { background: rgba(99, 102, 241, 0.14); color: #4f46e5; }
     .wb-file-ext.code { background: var(--wb-surface-2); color: var(--wb-text-2); }
+    .wb-act-preview,
     .wb-act-dl {
-      min-width: 96px;
+      min-width: 94px;
+      padding: 5px 7px;
       justify-content: center;
+      white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
     .wb-ghost-btn .wb-dl-retry,
@@ -2433,7 +2436,7 @@
         dlSpan.textContent = "下载中…";
         await downloadFile(url, fname, isCancelled, (pct) => {
           if (!isCancelled() && dlSpan.isConnected) {
-            dlSpan.textContent = pct === null ? "下载中…" : `下载中 ${pct}%`;
+            dlSpan.textContent = pct === null ? "下载中…" : `下载 ${pct}%`;
           }
         });
         if (isCancelled()) return;
